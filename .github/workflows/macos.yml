@@ -63,3 +63,19 @@ jobs:
           name: Arena-Bridge-macOS-${{ matrix.arch }}
           path: ${{ runner.temp }}/arena-dist/*.zip
           if-no-files-found: error
+      - name: Install cloudflared for the live test
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/macos-native')
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          brew list --versions cloudflared || brew install cloudflared
+          cloudflared --version
+      - name: Verify the live Cloudflare session
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/macos-native')
+        run: |
+          unpacked="$(mktemp -d)"
+          ditto -x -k "$RUNNER_TEMP/arena-dist/Arena-Bridge-macOS-${{ matrix.arch }}.zip" "$unpacked"
+          ARENA_CI_PYTHON="$(command -v python3)" \
+            ARENA_CI_CLOUDFLARED="$(command -v cloudflared)" \
+            ARENA_CI_RESOURCES="$unpacked/Arena Bridge.app/Contents/Resources" \
+            swift test --package-path macos --filter SessionModelTests/testLiveCloudflareSession
