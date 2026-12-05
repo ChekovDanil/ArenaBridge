@@ -81,6 +81,12 @@ def check_worker(resources):
                 worker.stdin.close()
                 assert worker.wait(timeout=10) == 0
                 return token
+            except Exception:
+                if worker.poll() is None:
+                    worker.kill()
+                    worker.wait(timeout=5)
+                print(worker.stderr.read(), file=sys.stderr, end="")
+                raise
             finally:
                 if worker.poll() is None:
                     worker.kill()
