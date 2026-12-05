@@ -51,7 +51,8 @@ final class PythonWorker: WorkerSession {
     private var stopped = false
     var isRunning: Bool { process.isRunning }
 
-    init(python: URL, cloudflared: URL, workspace: URL, resources: URL) throws {
+    init(python: URL, cloudflared: URL, workspace: URL, resources: URL,
+         observe: (@Sendable (WorkerEvent) -> Void)? = nil) throws {
         let files = FileManager.default
         let script = resources.appendingPathComponent("bridge.py")
         let tunnel = resources.appendingPathComponent("quick-tunnel.yml")
@@ -71,7 +72,7 @@ final class PythonWorker: WorkerSession {
         let (events, continuation) = AsyncStream.makeStream(of: WorkerEvent.self)
         self.events = events
         let reader = output.fileHandleForReading
-        let decoder = WorkerOutput(continuation: continuation)
+        let decoder = WorkerOutput(continuation: continuation, observe: observe)
         reader.readabilityHandler = { handle in
             let bytes = handle.availableData
             decoder.consume(bytes)
@@ -125,11 +126,13 @@ final class PythonWorker: WorkerSession {
 // FileHandle delivers reads on a background queue. Serialize partial lines and EOF.
 private final class WorkerOutput: @unchecked Sendable {
     private let continuation: AsyncStream<WorkerEvent>.Continuation
+    private let observe: (@Sendable (WorkerEvent) -> Void)?
     private let lock = NSLock()
     private var data = Data()
 
-    init(continuation: AsyncStream<WorkerEvent>.Continuation) {
+    init(continuation: AsyncStream<WorkerEvent>.Continuation, observe: (@Sendable (WorkerEvent) -> Void)?) {
         self.continuation = continuation
+        self.observe = observe
     }
 
     func consume(_ bytes: Data) {
@@ -139,6 +142,7 @@ private final class WorkerOutput: @unchecked Sendable {
         data.append(bytes)
         while let newline = data.firstIndex(of: 10) {
             if let event = try? JSONDecoder().decode(WorkerEvent.self, from: Data(data[..<newline])) {
+                observe?(event)
                 continuation.yield(event)
             }
             data.removeSubrange(...newline)
