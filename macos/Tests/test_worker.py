@@ -23,6 +23,15 @@ def mcp(port, *, token=None, method="ping", params=None):
         connection.close()
 
 
+def call_tool(port, token, name, arguments, *, expect_error=False):
+    status, body = mcp(port, token=token, method="tools/call",
+                       params={"name": name, "arguments": arguments})
+    assert status == 200
+    result = json.loads(body)["result"]
+    assert bool(result.get("isError")) is expect_error, f"Unexpected result status for {name}"
+    return result["content"][0]["text"]
+
+
 def check_worker(resources):
     with tempfile.TemporaryDirectory(prefix="arena-macos-smoke-") as directory:
         workspace = Path(directory) / "Test project"
@@ -54,11 +63,21 @@ def check_worker(resources):
                 tools = {item["name"] for item in json.loads(body)["result"]["tools"]}
                 assert {"pc_list_workspace", "pc_search_code"}.issubset(tools)
                 assert "pc_list_drives" not in tools
-                status, body = mcp(url.port, token=token, method="tools/call",
-                                   params={"name": "pc_list_workspace", "arguments": {}})
-                listing = json.loads(body)["result"]
-                assert status == 200 and not listing.get("isError")
-                assert "fixture.txt" in listing["content"][0]["text"]
+                assert "fixture.txt" in call_tool(url.port, token, "pc_list_workspace", {})
+                text = json.loads(call_tool(url.port, token, "pc_read_file", {"path": "fixture.txt"}))
+                assert text["data"] == "Arena Bridge smoke\n"
+                call_tool(url.port, token, "pc_create_folder", {"path": "Generated"})
+                path = "Generated/result.txt"
+                call_tool(url.port, token, "pc_write_file", {"path": path, "data": "Привет из macOS"})
+                assert (workspace / path).read_text(encoding="utf-8") == "Привет из macOS"
+                call_tool(url.port, token, "pc_write_file", {"path": path, "data": "no replace"}, expect_error=True)
+                assert (workspace / path).read_text(encoding="utf-8") == "Привет из macOS"
+                binary = "Generated/result.bin"
+                call_tool(url.port, token, "pc_write_file", {"path": binary, "data": "/wAB", "encoding": "base64"})
+                assert (workspace / binary).read_bytes() == bytes([255, 0, 1])
+                (Path(directory) / "outside.txt").write_text("outside fixture", encoding="utf-8")
+                (workspace / "outside-link").symlink_to(Path(directory) / "outside.txt")
+                call_tool(url.port, token, "pc_read_file", {"path": "outside-link"}, expect_error=True)
                 worker.stdin.close()
                 assert worker.wait(timeout=10) == 0
                 return token
@@ -71,4 +90,4 @@ def check_worker(resources):
 if __name__ == "__main__":
     resources = Path(sys.argv[1]).resolve(strict=True)
     assert check_worker(resources) != check_worker(resources), "A restart reused the session token"
-    print("PASS macOS worker: isolated folder, authentication, MCP tools, clean stop and token rotation")
+    print("PASS macOS worker: authentication, scoped read/write, symlink rejection, clean stop and token rotation")
