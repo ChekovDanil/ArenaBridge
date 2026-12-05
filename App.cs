@@ -9,7 +9,6 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -378,7 +377,7 @@ namespace ArenaBridge
             copyBoth.Click += (sender, args) => Copy(ConnectionData(), "Данные для Арены скопированы.");
             copyPrompt = Theme.Button("Копировать промпт и данные");
             copyPrompt.BackColor = Theme.Surface;
-            copyPrompt.Click += (sender, args) => Copy(CopyBundle(), "Скопировано. URL и токен вставьте в настройки MCP, текст промпта в чат.");
+            copyPrompt.Click += (sender, args) => Copy(CopyBundle(), "Скопировано. Вставьте в чат Арены в режиме агента.");
             var copyActions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty, BackColor = Theme.Surface };
             copyActions.Controls.AddRange(new Control[] { copyBoth, copyPrompt });
             connectionDetails.Controls.Add(copyActions, 0, 2);
@@ -825,7 +824,7 @@ namespace ArenaBridge
             copyBoth.Enabled = copyPrompt.Enabled = showDetails;
             connectionDetails.Visible = showDetails;
             connectionHint.Visible = !showDetails;
-            pasteHint.Text = "Добавьте URL и токен в настройки MCP Арены. В чат отправьте только промпт.";
+            pasteHint.Text = "Включите режим агента в Арене. Вставьте URL и токен прямо в чат и отправьте сообщение.";
             UpdateStartupHint();
             sessionLayout.RowStyles[1].Height = mode == "pc" && wholeComputer ? CompactSetupHeight : SetupHeight;
             sessionLayout.RowStyles[2].Height = showDetails ? ConnectionActiveHeight : busy ? ConnectionStartingHeight : ConnectionIdleHeight;
@@ -1458,10 +1457,9 @@ namespace ArenaBridge
         {
             MessageBox.Show(this,
                 "1. Выберите рабочую папку и нажмите «Запустить сеанс».\r\n\r\n" +
-                "2. Когда туннель будет готов, скопируйте данные и откройте Арену. " +
-                "Укажите адрес MCP и токен в настройках подключения.\r\n\r\n" +
-                "3. Для первого запроса попросите Арену показать файлы в выбранной папке. " +
-                "По окончании работы остановите сеанс в Arena Bridge.",
+                "2. Подключите мост к Арене. Когда сеанс Arena Bridge будет готов, нажмите «Копировать данные». " +
+                "Откройте чат в Арене, обязательно включите режим агента, вставьте скопированные URL и токен прямо в чат и отправьте сообщение.\r\n\r\n" +
+                "3. Начинайте работу. Скопируйте готовый промпт и вставьте его в чат или сразу опишите свою задачу.",
                 "Инструкция Arena Bridge", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
@@ -1469,99 +1467,48 @@ namespace ArenaBridge
         {
             using (var dialog = new Form { Text = "Голосовой ввод", FormBorderStyle = FormBorderStyle.FixedDialog,
                 StartPosition = FormStartPosition.CenterParent, ShowInTaskbar = false, MinimizeBox = false,
-                MaximizeBox = false, ClientSize = new Size(420, 160), AutoScaleMode = AutoScaleMode.Dpi,
+                MaximizeBox = false, ClientSize = new Size(460, 335), AutoScaleMode = AutoScaleMode.Dpi,
                 BackColor = Theme.Bg, ForeColor = Theme.Text, Font = Theme.Font() })
             {
                 var panel = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18),
-                    FlowDirection = FlowDirection.TopDown, WrapContents = false };
-                panel.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(375, 0), ForeColor = Theme.Muted,
-                    Text = "Модель Whisper для русского и английского занимает около 60 МБ. " +
-                        "Для записи и горячей клавиши потребуется сборка с поддержкой диктовки." });
-                var button = Theme.Button("Скачать модель");
-                var result = Theme.Label("", color: Theme.Muted);
-                panel.Controls.Add(button);
-                panel.Controls.Add(result);
-                dialog.Controls.Add(panel);
-                CancellationTokenSource download = null;
-                dialog.FormClosing += (sender, args) => download?.Cancel();
-                button.Click += async (sender, args) => {
-                    if (download != null) { download.Cancel(); return; }
-                    using (var operation = CancellationTokenSource.CreateLinkedTokenSource(life.Token))
-                    {
-                        download = operation;
-                        button.Text = "Отменить";
-                        result.Text = "Загрузка модели…";
-                        try {
-                            await InstallVoiceModel(operation.Token);
-                            if (!dialog.IsDisposed) result.Text = "Модель установлена.";
-                        }
-                        catch (OperationCanceledException) {
-                            if (!dialog.IsDisposed) result.Text = operation.IsCancellationRequested ? "Загрузка отменена." : "Загрузка заняла слишком много времени.";
-                        }
-                        catch (Exception ex) when (ex is IOException || ex is HttpRequestException || ex is UnauthorizedAccessException || ex is InvalidDataException)
-                        {
-                            if (!dialog.IsDisposed) result.Text = "Не удалось установить модель. Попробуйте ещё раз.";
-                        }
-                        finally {
-                            download = null;
-                            if (!dialog.IsDisposed) button.Text = "Скачать модель";
-                        }
-                    }
+                    FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
+                string[] instructions = {
+                    "Handy — голосовой ввод для браузера, редакторов и чатов. Поставьте курсор в поле и говорите: Handy превратит речь в текст и вставит его за вас. Распознавание работает на вашем компьютере.",
+                    "1. Установите и откройте Handy. Разрешите доступ к микрофону и скачайте многоязычную модель Whisper в Handy.",
+                    "2. В настройках Handy выберите горячую клавишу и режим записи. Можно удерживать клавишу или нажимать её для запуска и остановки.",
+                    "3. Поставьте курсор в поле и начните говорить. Индикатор покажет, что идёт запись. После её остановки дождитесь текста в поле. Сообщение отправьте сами."
                 };
+                foreach (string instruction in instructions)
+                    panel.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(415, 0), Text = instruction,
+                        ForeColor = Theme.Text, Margin = new Padding(3, 0, 3, 10) });
+                var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+                var launch = Theme.Button("Открыть Handy");
+                launch.Click += (sender, args) => OpenHandy(dialog);
+                var download = Theme.Button("Скачать Handy");
+                download.Click += (sender, args) => OpenWebPage("https://github.com/cjpais/Handy/releases/latest");
+                actions.Controls.AddRange(new Control[] { launch, download });
+                panel.Controls.Add(actions);
+                dialog.Controls.Add(panel);
                 dialog.ShowDialog(this);
             }
         }
 
-        private async Task InstallVoiceModel(CancellationToken token)
+        private static void OpenHandy(IWin32Window owner)
         {
-            const long maximumBytes = 65_000_000;
-            const string expected = "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898";
-            var root = Path.Combine(stateDirectory, "Voice");
-            Directory.CreateDirectory(root);
-            var model = Path.Combine(root, "ggml-base-q5_1.bin");
-            var staging = Path.Combine(root, Guid.NewGuid().ToString("N") + ".download");
-            try {
-                if (File.Exists(model) && new FileInfo(model).Length <= maximumBytes) {
-                    bool valid = await Task.Run(() => HashMatches(model, expected), token);
-                    if (valid) return;
+            foreach (var folder in new[] { Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolder.ProgramFiles })
+            {
+                string root = Environment.GetFolderPath(folder);
+                if (string.IsNullOrEmpty(root)) continue;
+                string executable = Path.Combine(root, "Handy", "handy.exe");
+                if (!File.Exists(executable)) continue;
+                try {
+                    using (Process.Start(new ProcessStartInfo(executable) { UseShellExecute = true })) { }
+                    return;
                 }
-                using (var client = new HttpClient())
-                using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
-                {
-                    deadline.CancelAfter(TimeSpan.FromMinutes(3));
-                    using (var response = await client.GetAsync("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin",
-                        HttpCompletionOption.ResponseHeadersRead, deadline.Token))
-                    {
-                        response.EnsureSuccessStatusCode();
-                        if (response.RequestMessage.RequestUri.Scheme != "https" || response.Content.Headers.ContentLength > maximumBytes)
-                            throw new InvalidDataException();
-                        using (var input = await response.Content.ReadAsStreamAsync())
-                        using (var output = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
-                        {
-                            var buffer = new byte[65536];
-                            long size = 0;
-                            int count;
-                            while ((count = await input.ReadAsync(buffer, 0, buffer.Length, deadline.Token)) > 0) {
-                                size += count;
-                                if (size > maximumBytes) throw new InvalidDataException();
-                                await output.WriteAsync(buffer, 0, count, deadline.Token);
-                            }
-                        }
-                    }
-                }
-                if (!await Task.Run(() => HashMatches(staging, expected), token)) throw new InvalidDataException();
-                token.ThrowIfCancellationRequested();
-                if (File.Exists(model)) File.Replace(staging, model, null);
-                else File.Move(staging, model);
+                catch (System.ComponentModel.Win32Exception) { }
             }
-            finally { if (File.Exists(staging)) File.Delete(staging); }
-        }
-
-        private static bool HashMatches(string file, string expected)
-        {
-            using (var stream = File.OpenRead(file))
-            using (var sha = SHA256.Create())
-                return expected.Equals(BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", ""), StringComparison.OrdinalIgnoreCase);
+            MessageBox.Show(owner, "Откройте Handy через меню «Пуск». Если Handy ещё не установлен, нажмите «Скачать Handy».",
+                "Голосовой ввод", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void Copy(string value, string confirmation)
