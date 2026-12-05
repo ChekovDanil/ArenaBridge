@@ -426,6 +426,11 @@ namespace ArenaBridge
                 }
                 var release = await ReleaseUpdates.Check(feed, life.Token);
                 if (life.IsCancellationRequested) return;
+                if (release == null)
+                {
+                    if (manual) MessageBox.Show(this, "Подходящих стабильных выпусков для Windows пока нет. Установлена версия " + current + ".", "Обновления");
+                    return;
+                }
                 if (new Version(release.Version) <= new Version(current))
                 {
                     if (manual) MessageBox.Show(this, "Установлена актуальная версия " + current + ".", "Обновления");
@@ -444,7 +449,7 @@ namespace ArenaBridge
                 MessageBox.Show(this, "Установщик проверен. Перед установкой остановите сеанс и закройте Arena Bridge.", "Обновления");
                 ReleaseUpdates.ShowInstaller(path);
             }
-            catch (Exception ex) when (ex is IOException || ex is HttpRequestException || ex is OperationCanceledException ||
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is HttpRequestException || ex is OperationCanceledException ||
                 ex is ArgumentException || ex is InvalidOperationException || ex is UnauthorizedAccessException || ex is System.ComponentModel.Win32Exception)
             {
                 if (life.IsCancellationRequested) return;
