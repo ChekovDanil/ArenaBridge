@@ -6,6 +6,7 @@ import heapq
 import hmac
 import http.client
 import json
+import ntpath
 import os
 from pathlib import Path, PureWindowsPath
 import platform
@@ -26,6 +27,7 @@ from project_tools import ProjectWorkspace, ToolError, stop_process
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
 HOST_NAME = re.compile(r"https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com(?![a-z0-9.-])")
+WINDOWS_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
 OUTPUT_LOCK = threading.Lock()
 MAX_UPSTREAM = 12 * 1024 * 1024
 MAX_MCP_REQUEST = 512 * 1024
@@ -53,6 +55,12 @@ GUIDANCE = (
     "Если запустил задачу, проверь её итоговый статус. Сообщи, что реально выполнено, где результат и какая ошибка требует "
     "внимания. После первоначальной проверки подключения дождись задачи пользователя."
 )
+
+
+def reserved_windows_name(name):
+    if hasattr(ntpath, "isreserved"):
+        return ntpath.isreserved(name)
+    return PureWindowsPath(name).is_reserved()
 
 
 def emit(event, **fields):
@@ -416,7 +424,7 @@ class Session:
                             info = entry.stat(follow_symlinks=False)
                         except OSError:
                             continue
-                        if getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                        if getattr(info, "st_file_attributes", 0) & WINDOWS_REPARSE_POINT:
                             continue
                         kind = PROJECT_NAMES.get(name)
                         if kind is not None:
@@ -567,7 +575,7 @@ class Session:
         parts = PureWindowsPath(value).parts
         if not parts and (file or create):
             raise ToolError("Enter a file or subfolder name.")
-        if any(part.endswith((" ", ".")) or PureWindowsPath(part).is_reserved() for part in parts):
+        if any(part.endswith((" ", ".")) or reserved_windows_name(part) for part in parts):
             raise ToolError("The path must stay inside the selected workspace.")
         path = self.workspace_root
         if path.resolve(strict=True) != path:
@@ -582,7 +590,7 @@ class Session:
                     return path
                 raise
             expected_type = stat.S_ISREG if last and file else stat.S_ISDIR
-            if not expected_type(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            if not expected_type(info.st_mode) or getattr(info, "st_file_attributes", 0) & WINDOWS_REPARSE_POINT:
                 raise ToolError("Select a regular file or folder inside the workspace without filesystem redirects.")
         return path
 
@@ -643,14 +651,14 @@ class Session:
             raise ToolError("Enter an absolute path on a local Windows drive.")
         drive = value[:2].upper() + "\\"
         parts = re.split(r"[\\/]+", value[3:].rstrip("\\/")) if value[3:].strip("\\/") else []
-        if drive not in self.drives or any(part.endswith((" ", ".")) or PureWindowsPath(part).is_reserved() for part in parts):
+        if drive not in self.drives or any(part.endswith((" ", ".")) or reserved_windows_name(part) for part in parts):
             raise ToolError("The requested folder is outside the available local drives or the path is invalid.")
         path = Path(drive).joinpath(*parts)
         current = Path(drive)
         for part in parts:
             current /= part
             info = current.lstat()
-            if not stat.S_ISDIR(info.st_mode) or info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            if not stat.S_ISDIR(info.st_mode) or info.st_file_attributes & WINDOWS_REPARSE_POINT:
                 raise ToolError("The requested path must be a local folder without filesystem redirects.")
         if not path.is_dir():
             raise ToolError("The requested Windows drive is unavailable.")

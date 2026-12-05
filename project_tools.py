@@ -15,6 +15,7 @@ import secrets
 
 
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+WINDOWS_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
 MAX_TEXT = 512 * 1024
 MAX_OUTPUT = 24 * 1024
 SKIP = {".git", ".hg", ".svn", ".venv", "__pycache__", "node_modules", "vendor", ".next", "dist", "build", "bin", "obj"}
@@ -30,7 +31,7 @@ def read_bounded(path, limit=MAX_TEXT):
 
 
 def clean_entry(entry, kind):
-    return kind(entry.st_mode) and not getattr(entry, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    return kind(entry.st_mode) and not getattr(entry, "st_file_attributes", 0) & WINDOWS_REPARSE_POINT
 
 
 def installed_tool(*parts):
