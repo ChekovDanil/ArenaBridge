@@ -122,7 +122,8 @@ internal static class SessionUiMatrix
             Require(detailButtons.Select(button => button.Text).SequenceEqual(new[] { "Копировать данные", "Копировать промпт и данные" }) &&
                 detailButtons.All(button => button.Visible && button.Enabled && button.Width >= button.GetPreferredSize(Size.Empty).Width),
                 "at minimum size the two complete actions appear below the rows");
-            Require(Get<Label>(window, "pasteHint").Text.Contains("настройки MCP Арены") && Get<Label>(window, "status").ForeColor == Theme.Success,
+            string pasteHint = Get<Label>(window, "pasteHint").Text;
+            Require(pasteHint.Contains("режим агента") && pasteHint.Contains("прямо в чат") && Get<Label>(window, "status").ForeColor == Theme.Success,
                 "active screen shows the green indicator and Arena instructions");
             string bundle = ClipboardBundle(window);
             Require(bundle == "MCP URL: https://demo.example/mcp\r\nToken: fixture-only-test-token\r\n\r\n" +
