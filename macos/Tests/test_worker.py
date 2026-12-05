@@ -1,0 +1,69 @@
+import http.client
+import json
+import queue
+import subprocess
+import sys
+import tempfile
+import threading
+from pathlib import Path
+from urllib.parse import urlsplit
+
+
+def mcp(port, *, token=None, method="ping", params=None):
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    content = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}})
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        connection.request("POST", "/mcp", body=content, headers=headers)
+        response = connection.getresponse()
+        return response.status, response.read()
+    finally:
+        connection.close()
+
+
+def check_worker(resources):
+    with tempfile.TemporaryDirectory(prefix="arena-macos-smoke-") as directory:
+        workspace = Path(directory) / "Test project"
+        workspace.mkdir()
+        (workspace / "fixture.txt").write_text("Arena Bridge smoke\n", encoding="utf-8")
+        config = {"mode": "pc", "pc_scope": "workspace", "path": str(workspace),
+                  "renders": str(Path(directory) / "renders"), "local": True}
+        with subprocess.Popen(
+            [sys.executable, "-E", "-s", "-u", str(resources / "bridge.py")],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, encoding="utf-8",
+        ) as worker:
+            lines = queue.Queue()
+            threading.Thread(target=lambda: lines.put(worker.stdout.readline()), daemon=True).start()
+            try:
+                worker.stdin.write(json.dumps(config) + "\n")
+                worker.stdin.flush()
+                event = json.loads(lines.get(timeout=15))
+                assert event["event"] == "connection", "Worker did not start"
+                url = urlsplit(event["url"])
+                assert url.scheme == "http" and url.hostname == "127.0.0.1" and url.path == "/mcp"
+                token = event["token"]
+                assert mcp(url.port)[0] == 401
+                assert mcp(url.port, token="invalid")[0] == 401
+                status, body = mcp(url.port, token=token, method="initialize")
+                assert status == 200 and json.loads(body)["result"]["serverInfo"]["name"] == "Arena Bridge"
+                status, body = mcp(url.port, token=token, method="tools/list")
+                assert status == 200
+                tools = {item["name"] for item in json.loads(body)["result"]["tools"]}
+                assert {"pc_list_workspace", "pc_search_code"}.issubset(tools)
+                assert "pc_list_drives" not in tools
+                worker.stdin.close()
+                assert worker.wait(timeout=10) == 0
+                return token
+            finally:
+                if worker.poll() is None:
+                    worker.kill()
+                    worker.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    resources = Path(sys.argv[1]).resolve(strict=True)
+    assert check_worker(resources) != check_worker(resources), "A restart reused the session token"
+    print("PASS macOS worker: isolated folder, authentication, MCP tools, clean stop and token rotation")
