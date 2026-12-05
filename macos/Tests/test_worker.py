@@ -5,6 +5,8 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -32,6 +34,59 @@ def call_tool(port, token, name, arguments, *, expect_error=False):
     return result["content"][0]["text"]
 
 
+def check_project_tasks(port, token, workspace, worker, lines):
+    source = workspace / "math_fixture.py"
+    source.write_text("def add(a, b):\n    return a - b\n", encoding="utf-8")
+    tests = workspace / "tests"
+    tests.mkdir()
+    (tests / "test_math_fixture.py").write_text(
+        "import unittest\nfrom math_fixture import add\n\n"
+        "class MathTest(unittest.TestCase):\n"
+        "    def test_add(self):\n        self.assertEqual(add(2, 3), 5)\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(workspace)], check=True)
+    subprocess.run(["git", "-C", str(workspace), "add", "math_fixture.py"], check=True)
+    status = json.loads(call_tool(port, token, "pc_git", {"operation": "status"}))
+    assert status["exit_code"] == 0 and "math_fixture.py" in status["output"]
+    search = call_tool(port, token, "pc_search_code", {"query": "return a - b"})
+    assert "math_fixture.py" in search
+    edits = {"edits": [{"path": "math_fixture.py", "old": "return a - b", "new": "return a + b"}]}
+    preview = json.loads(call_tool(port, token, "pc_patch_preview", edits))
+    assert "return a + b" in preview["files"][0]["diff"]
+    assert "return a - b" in source.read_text(encoding="utf-8")
+    call_tool(port, token, "pc_patch_apply", {"patch_id": preview["patch_id"]})
+    diff = json.loads(call_tool(port, token, "pc_git", {"operation": "diff", "file": "math_fixture.py"}))
+    assert diff["exit_code"] == 0 and "return a + b" in diff["output"]
+    checks = json.loads(call_tool(port, token, "pc_project_checks", {}))["checks"]
+    assert any(item["id"] == "python_unittest" and item["available"] for item in checks)
+    with ThreadPoolExecutor(max_workers=1) as clients:
+        for allowed in (False, True):
+            task = clients.submit(call_tool, port, token, "pc_run_check",
+                                  {"check_id": "python_unittest"}, expect_error=not allowed)
+            deadline = time.monotonic() + 3
+            while True:
+                event = json.loads(lines.get(timeout=max(0.01, deadline - time.monotonic())))
+                if event["event"] == "approval":
+                    break
+                assert time.monotonic() < deadline, "No approval request"
+            worker.stdin.write(json.dumps({"action": "approval", "id": event["id"], "allow": allowed}) + "\n")
+            worker.stdin.flush()
+            result = task.result(timeout=6)
+            if allowed:
+                job = json.loads(result)["job_id"]
+    for _ in range(60):
+        state = json.loads(call_tool(port, token, "pc_job_status", {"job_id": job}))
+        if state["state"] != "running":
+            assert state["state"] == "complete", state
+            return
+        time.sleep(0.1)
+    raise AssertionError("Project check did not finish")
+
+
+def collect_output(stream, lines):
+    for line in stream:
+        lines.put(line)
+
+
 def check_worker(resources):
     with tempfile.TemporaryDirectory(prefix="arena-macos-smoke-") as directory:
         workspace = Path(directory) / "Test project"
@@ -45,7 +100,7 @@ def check_worker(resources):
             text=True, encoding="utf-8",
         ) as worker:
             lines = queue.Queue()
-            threading.Thread(target=lambda: lines.put(worker.stdout.readline()), daemon=True).start()
+            threading.Thread(target=collect_output, args=(worker.stdout, lines), daemon=True).start()
             try:
                 worker.stdin.write(json.dumps(config) + "\n")
                 worker.stdin.flush()
@@ -78,6 +133,7 @@ def check_worker(resources):
                 (Path(directory) / "outside.txt").write_text("outside fixture", encoding="utf-8")
                 (workspace / "outside-link").symlink_to(Path(directory) / "outside.txt")
                 call_tool(url.port, token, "pc_read_file", {"path": "outside-link"}, expect_error=True)
+                check_project_tasks(url.port, token, workspace, worker, lines)
                 worker.stdin.close()
                 assert worker.wait(timeout=10) == 0
                 return token
@@ -96,4 +152,4 @@ def check_worker(resources):
 if __name__ == "__main__":
     resources = Path(sys.argv[1]).resolve(strict=True)
     assert check_worker(resources) != check_worker(resources), "A restart reused the session token"
-    print("PASS macOS worker: authentication, scoped read/write, symlink rejection, clean stop and token rotation")
+    print("PASS macOS worker: scoped files, Git, code search, preview and apply, approval, unittest and token rotation")
