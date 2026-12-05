@@ -298,9 +298,14 @@ class ProjectWorkspace:
             raise ToolError("The file and staged options apply to diff.")
         if type(args.get("staged", False)) is not bool:
             raise ToolError("staged must be true or false.")
-        git = installed_tool("Git", "cmd", "git.exe")
-        if git is None:
-            raise ToolError("Git for Windows was not found. Install Git to use local Git tools.")
+        if sys.platform == "darwin":
+            git = Path("/usr/bin/git")
+            if not os.access(git, os.X_OK):
+                raise ToolError("Install the Xcode Command Line Tools to use local Git tools.")
+        else:
+            git = installed_tool("Git", "cmd", "git.exe")
+            if git is None:
+                raise ToolError("Git for Windows was not found. Install Git to use local Git tools.")
         root = self.session.workspace_root
         directory = self.session.workspace_path(args.get("path", ""))
         relative = directory.relative_to(root)
