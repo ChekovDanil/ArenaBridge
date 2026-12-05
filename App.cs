@@ -9,6 +9,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -252,18 +253,21 @@ namespace ArenaBridge
             Font = Theme.Font();
             HandleCreated += (sender, args) => Theme.ApplyWindowChrome(this);
 
-            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Padding = new Padding(26, 16, 26, 12) };
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(26, 16, 26, 12) };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
             Controls.Add(layout);
 
             status = Theme.Label("●  Неактивно", color: Theme.Error);
 
-            var tabs = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = new Padding(0, 0, 0, 4) };
+            var tabs = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, Margin = new Padding(0, 0, 0, 4) };
             tabs.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 128));
             tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 122));
+            tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 142));
             tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             pcMode = new NavigationButton("Компьютер"); catalogMode = new NavigationButton("Каталог MCP");
             foreach (Button button in new[] { pcMode, catalogMode }) { button.Margin = Padding.Empty; button.Dock = DockStyle.Fill; }
@@ -277,8 +281,18 @@ namespace ArenaBridge
             var updates = Theme.Button("Обновления");
             updates.Anchor = AnchorStyles.Right;
             updates.Click += async (sender, args) => { AddLog("Интерфейс · запрошена проверка обновлений."); await CheckForUpdates(true); };
-            tabs.Controls.Add(updates, 2, 0);
+            var voice = new NavigationButton("Голосовой ввод") { Margin = Padding.Empty, Dock = DockStyle.Fill };
+            voice.Click += (sender, args) => ShowVoiceSetup();
+            tabs.Controls.Add(voice, 2, 0);
+            var arena = Theme.Button("Открыть Арену");
+            arena.Click += (sender, args) => OpenWebPage("https://arena.ai/");
+            var utilityTabs = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty,
+                FlowDirection = FlowDirection.RightToLeft, WrapContents = false };
+            utilityTabs.Controls.Add(arena);
+            utilityTabs.Controls.Add(updates);
+            tabs.Controls.Add(utilityTabs, 3, 0);
             layout.Controls.Add(tabs, 0, 0);
+            layout.Controls.Add(CreateOfferBanner(), 0, 1);
 
             content = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
             sessionLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Margin = Padding.Empty };
@@ -287,7 +301,18 @@ namespace ArenaBridge
             sessionLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
             sessionLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             content.Controls.Add(sessionLayout);
-            layout.Controls.Add(content, 0, 1);
+            layout.Controls.Add(content, 0, 2);
+            var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = Padding.Empty };
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            var version = Theme.Label("Версия " + ReleaseUpdates.Current.ToString(3), color: Theme.Muted);
+            version.Anchor = AnchorStyles.Left;
+            footer.Controls.Add(version, 0, 0);
+            var guide = new LinkLabel { Text = "Инструкция", AutoSize = true, Anchor = AnchorStyles.Right,
+                LinkColor = Theme.Text, ActiveLinkColor = Theme.Accent, VisitedLinkColor = Theme.Text };
+            guide.LinkClicked += (sender, args) => ShowGuide();
+            footer.Controls.Add(guide, 1, 0);
+            layout.Controls.Add(footer, 0, 3);
 
             heading = Theme.Label("", Theme.TitleSize);
             heading.Anchor = AnchorStyles.Left;
@@ -1394,6 +1419,151 @@ namespace ArenaBridge
                 AddLog("Файл журнала недоступен. Запись продолжается в окне.");
             }
         }
+        private Control CreateOfferBanner()
+        {
+            const string promoCode = "TEMNO50";
+            var banner = new TableLayoutPanel { Name = "vpnOffer", ColumnCount = 3, Dock = DockStyle.Fill,
+                AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Theme.Surface,
+                Padding = new Padding(12, 6, 8, 6), Margin = new Padding(0, 6, 0, 8) };
+            banner.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            banner.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            banner.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            var offer = Theme.Label("TEMNO VPN · 7 дней бесплатно\r\nБыстрый VPN · 50% скидка на подписку");
+            offer.Anchor = AnchorStyles.Left;
+            banner.Controls.Add(offer, 0, 0);
+            var copy = Theme.Button(promoCode);
+            copy.AccessibleName = "Скопировать промокод " + promoCode;
+            copy.Anchor = AnchorStyles.Right;
+            copy.Click += (sender, args) => {
+                try { Clipboard.SetText(promoCode); copy.Text = "Скопировано"; }
+                catch (System.Runtime.InteropServices.ExternalException) { AddFeedback("Не удалось скопировать промокод.", true); }
+            };
+            banner.Controls.Add(copy, 1, 0);
+            var trial = Theme.Button("Попробовать бесплатно");
+            trial.Anchor = AnchorStyles.Right;
+            trial.Click += (sender, args) => OpenWebPage("https://temnovpn.online/trial");
+            banner.Controls.Add(trial, 2, 0);
+            return banner;
+        }
+
+        private void OpenWebPage(string address)
+        {
+            try { Process.Start(new ProcessStartInfo(address) { UseShellExecute = true }); }
+            catch (System.ComponentModel.Win32Exception) {
+                MessageBox.Show(this, "Не удалось открыть браузер. Адрес: " + address, "Arena Bridge");
+            }
+        }
+
+        private void ShowGuide()
+        {
+            MessageBox.Show(this,
+                "1. Выберите рабочую папку и нажмите «Запустить сеанс».\r\n\r\n" +
+                "2. Когда туннель будет готов, скопируйте данные и откройте Арену. " +
+                "Укажите адрес MCP и токен в настройках подключения.\r\n\r\n" +
+                "3. Для первого запроса попросите Арену показать файлы в выбранной папке. " +
+                "По окончании работы остановите сеанс в Arena Bridge.",
+                "Инструкция Arena Bridge", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void ShowVoiceSetup()
+        {
+            using (var dialog = new Form { Text = "Голосовой ввод", FormBorderStyle = FormBorderStyle.FixedDialog,
+                StartPosition = FormStartPosition.CenterParent, ShowInTaskbar = false, MinimizeBox = false,
+                MaximizeBox = false, ClientSize = new Size(420, 160), AutoScaleMode = AutoScaleMode.Dpi,
+                BackColor = Theme.Bg, ForeColor = Theme.Text, Font = Theme.Font() })
+            {
+                var panel = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18),
+                    FlowDirection = FlowDirection.TopDown, WrapContents = false };
+                panel.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(375, 0), ForeColor = Theme.Muted,
+                    Text = "Модель Whisper для русского и английского занимает около 60 МБ. " +
+                        "Для записи и горячей клавиши потребуется сборка с поддержкой диктовки." });
+                var button = Theme.Button("Скачать модель");
+                var result = Theme.Label("", color: Theme.Muted);
+                panel.Controls.Add(button);
+                panel.Controls.Add(result);
+                dialog.Controls.Add(panel);
+                CancellationTokenSource download = null;
+                dialog.FormClosing += (sender, args) => download?.Cancel();
+                button.Click += async (sender, args) => {
+                    if (download != null) { download.Cancel(); return; }
+                    using (var operation = CancellationTokenSource.CreateLinkedTokenSource(life.Token))
+                    {
+                        download = operation;
+                        button.Text = "Отменить";
+                        result.Text = "Загрузка модели…";
+                        try {
+                            await InstallVoiceModel(operation.Token);
+                            if (!dialog.IsDisposed) result.Text = "Модель установлена.";
+                        }
+                        catch (OperationCanceledException) {
+                            if (!dialog.IsDisposed) result.Text = operation.IsCancellationRequested ? "Загрузка отменена." : "Загрузка заняла слишком много времени.";
+                        }
+                        catch (Exception ex) when (ex is IOException || ex is HttpRequestException || ex is UnauthorizedAccessException || ex is InvalidDataException)
+                        {
+                            if (!dialog.IsDisposed) result.Text = "Не удалось установить модель. Попробуйте ещё раз.";
+                        }
+                        finally {
+                            download = null;
+                            if (!dialog.IsDisposed) button.Text = "Скачать модель";
+                        }
+                    }
+                };
+                dialog.ShowDialog(this);
+            }
+        }
+
+        private async Task InstallVoiceModel(CancellationToken token)
+        {
+            const long maximumBytes = 65_000_000;
+            const string expected = "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898";
+            var root = Path.Combine(stateDirectory, "Voice");
+            Directory.CreateDirectory(root);
+            var model = Path.Combine(root, "ggml-base-q5_1.bin");
+            var staging = Path.Combine(root, Guid.NewGuid().ToString("N") + ".download");
+            try {
+                if (File.Exists(model) && new FileInfo(model).Length <= maximumBytes) {
+                    bool valid = await Task.Run(() => HashMatches(model, expected), token);
+                    if (valid) return;
+                }
+                using (var client = new HttpClient())
+                using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    deadline.CancelAfter(TimeSpan.FromMinutes(3));
+                    using (var response = await client.GetAsync("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin",
+                        HttpCompletionOption.ResponseHeadersRead, deadline.Token))
+                    {
+                        response.EnsureSuccessStatusCode();
+                        if (response.RequestMessage.RequestUri.Scheme != "https" || response.Content.Headers.ContentLength > maximumBytes)
+                            throw new InvalidDataException();
+                        using (var input = await response.Content.ReadAsStreamAsync())
+                        using (var output = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
+                        {
+                            var buffer = new byte[65536];
+                            long size = 0;
+                            int count;
+                            while ((count = await input.ReadAsync(buffer, 0, buffer.Length, deadline.Token)) > 0) {
+                                size += count;
+                                if (size > maximumBytes) throw new InvalidDataException();
+                                await output.WriteAsync(buffer, 0, count, deadline.Token);
+                            }
+                        }
+                    }
+                }
+                if (!await Task.Run(() => HashMatches(staging, expected), token)) throw new InvalidDataException();
+                token.ThrowIfCancellationRequested();
+                if (File.Exists(model)) File.Replace(staging, model, null);
+                else File.Move(staging, model);
+            }
+            finally { if (File.Exists(staging)) File.Delete(staging); }
+        }
+
+        private static bool HashMatches(string file, string expected)
+        {
+            using (var stream = File.OpenRead(file))
+            using (var sha = SHA256.Create())
+                return expected.Equals(BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", ""), StringComparison.OrdinalIgnoreCase);
+        }
+
         private void Copy(string value, string confirmation)
         {
             try { if (value.Length > 0) { Clipboard.SetText(value); AddFeedback(confirmation); AddLog("Интерфейс · " + confirmation); } }
