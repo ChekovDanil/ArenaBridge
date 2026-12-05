@@ -54,6 +54,11 @@ def check_worker(resources):
                 tools = {item["name"] for item in json.loads(body)["result"]["tools"]}
                 assert {"pc_list_workspace", "pc_search_code"}.issubset(tools)
                 assert "pc_list_drives" not in tools
+                status, body = mcp(url.port, token=token, method="tools/call",
+                                   params={"name": "pc_list_workspace", "arguments": {}})
+                listing = json.loads(body)["result"]
+                assert status == 200 and not listing.get("isError")
+                assert "fixture.txt" in listing["content"][0]["text"]
                 worker.stdin.close()
                 assert worker.wait(timeout=10) == 0
                 return token
