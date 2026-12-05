@@ -29,13 +29,14 @@ protocol WorkerSession: AnyObject {
 }
 
 enum BridgeFailure: LocalizedError {
-    case missingComponents, invalidConnection, probeFailed, ended
+    case missingComponents, invalidConnection, probeFailed, probeDetails(String), ended
 
     var errorDescription: String? {
         switch self {
         case .missingComponents: return "Проверьте пути к Python 3 и cloudflared в настройках."
         case .invalidConnection: return "Мост вернул недопустимый адрес подключения."
         case .probeFailed: return "Публичный туннель не прошёл проверку токена и ответа MCP."
+        case .probeDetails(let reason): return "Публичный туннель не прошёл проверку. " + reason
         case .ended: return "Процесс моста завершился. Проверьте путь к рабочей папке и компоненты."
         }
     }

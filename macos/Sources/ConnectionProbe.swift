@@ -35,33 +35,56 @@ enum ConnectionProbe {
         defer { session.invalidateAndCancel() }
         let clock = ContinuousClock()
         let deadline = clock.now + .seconds(45)
+        var stage = "Проверка без токена"
+        var lastIssue = stage
         while clock.now < deadline {
             try Task.checkCancellation()
             do {
+                stage = "Проверка без токена"
+                let (_, anonymous) = try await session.data(from: credentials.url)
+                guard let response = anonymous as? HTTPURLResponse else {
+                    throw BridgeFailure.probeDetails(stage + ": получен ответ без HTTP.")
+                }
+                guard response.statusCode == 401,
+                      response.value(forHTTPHeaderField: "X-Arena-Bridge") == "mcp",
+                      response.value(forHTTPHeaderField: "WWW-Authenticate")?.lowercased()
+                        .hasPrefix("bearer") == true else {
+                    throw BridgeFailure.probeDetails(stage + ": HTTP \(response.statusCode), ожидался ответ моста с Bearer.")
+                }
+                stage = "MCP ping с токеном"
                 let id = UUID().uuidString
                 var request = URLRequest(url: credentials.url)
                 request.httpMethod = "POST"
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+                request.setValue("application/json", forHTTPHeaderField: "Accept")
+                request.setValue("Bearer " + credentials.token, forHTTPHeaderField: "Authorization")
                 request.httpBody = try JSONSerialization.data(withJSONObject: [
                     "jsonrpc": "2.0", "id": id, "method": "ping"
                 ])
-                let (_, anonymous) = try await session.data(for: request)
-                if let response = anonymous as? HTTPURLResponse, [401, 403].contains(response.statusCode) {
-                    request.setValue("Bearer " + credentials.token, forHTTPHeaderField: "Authorization")
-                    let (data, authorized) = try await session.data(for: request)
-                    if let response = authorized as? HTTPURLResponse, response.statusCode == 200,
-                       let payload = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                       payload["jsonrpc"] as? String == "2.0", payload["id"] as? String == id,
-                       payload["result"] is [String: Any], payload["error"] == nil {
-                        return
-                    }
+                let (data, authorized) = try await session.data(for: request)
+                guard let ping = authorized as? HTTPURLResponse else {
+                    throw BridgeFailure.probeDetails(stage + ": получен ответ без HTTP.")
                 }
+                guard ping.statusCode == 200, ping.value(forHTTPHeaderField: "X-Arena-Bridge") == "mcp" else {
+                    throw BridgeFailure.probeDetails(stage + ": HTTP \(ping.statusCode), ожидался JSON от моста.")
+                }
+                guard let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                      payload["jsonrpc"] as? String == "2.0", payload["id"] as? String == id,
+                      payload["result"] is [String: Any], payload["error"] == nil else {
+                    throw BridgeFailure.probeDetails(stage + ": получен некорректный ответ JSON-RPC.")
+                }
+                return
+            } catch BridgeFailure.probeDetails(let reason) {
+                lastIssue = reason
+            } catch let error as URLError {
+                try Task.checkCancellation()
+                lastIssue = stage + ": ошибка сети \(error.errorCode)."
             } catch {
                 try Task.checkCancellation()
+                lastIssue = stage + ": не удалось обработать ответ."
             }
             try await Task.sleep(for: .seconds(1))
         }
-        throw BridgeFailure.probeFailed
+        throw BridgeFailure.probeDetails(lastIssue)
     }
 }

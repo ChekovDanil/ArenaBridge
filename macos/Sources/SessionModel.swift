@@ -90,7 +90,7 @@ final class SessionModel {
                     self.phase = self.clientConnected ? .connected : .waiting
                 } catch {
                     guard let self, self.generation == sessionID, !Task.isCancelled else { return }
-                    self.fail(BridgeFailure.probeFailed)
+                    self.fail(error as? BridgeFailure ?? BridgeFailure.probeFailed)
                 }
             }
         case "client_ready":
