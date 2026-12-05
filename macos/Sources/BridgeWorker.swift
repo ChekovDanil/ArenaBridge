@@ -48,6 +48,7 @@ final class PythonWorker: WorkerSession {
     private let input = Pipe()
     private let output = Pipe()
     private var stopped = false
+    var isRunning: Bool { process.isRunning }
 
     init(python: URL, cloudflared: URL, workspace: URL, resources: URL) throws {
         let files = FileManager.default
