@@ -1,5 +1,4 @@
 import AppKit
-import CryptoKit
 import SwiftUI
 
 @main
@@ -40,6 +39,7 @@ private struct ConnectionView: View {
     @State private var copied = false
     @State private var copiedCredentials: Credentials?
     @State private var showingGuide = false
+    @State private var copiedPrompt = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -70,7 +70,7 @@ private struct ConnectionView: View {
             Spacer(minLength: 0)
             footer
             HStack {
-                Text("Версия " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"))
+                Text("Версия " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.1"))
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button("Инструкция") { showingGuide = true }
@@ -80,15 +80,15 @@ private struct ConnectionView: View {
         }
         .padding(28)
         .onChange(of: session.credentials) { _, updated in
-            if updated != copiedCredentials { copied = false; copiedCredentials = nil }
+            if updated != copiedCredentials { copied = false; copiedPrompt = false; copiedCredentials = nil }
         }
         .onDisappear { session.stop() }
         .sheet(isPresented: $showingGuide) {
             VStack(alignment: .leading, spacing: 15) {
                 Text("Как подключить Арену").font(.title2.weight(.semibold))
-                Text("1. Укажите Python 3 и cloudflared в настройках, выберите рабочую папку и запустите сеанс.")
-                Text("2. Скопируйте данные подключения. В настройках MCP в Арене добавьте адрес и токен.")
-                Text("3. Попросите Арену показать файлы выбранной папки. По окончании остановите сеанс в Arena Bridge.")
+                Text("1. Укажите Python 3 и cloudflared в настройках. Выберите папку проекта и нажмите «Запустить сеанс».")
+                Text("2. Когда сеанс Arena Bridge будет готов, нажмите «Копировать данные». Откройте чат Арены и включите режим агента. Вставьте URL и токен прямо в чат и отправьте сообщение.")
+                Text("3. Начинайте работу. Вставьте готовый промпт или опишите свою задачу. По окончании остановите сеанс в Arena Bridge.")
                 HStack {
                     Link("Открыть Арену", destination: URL(string: "https://arena.ai/")!)
                     Spacer()
@@ -144,9 +144,19 @@ private struct ConnectionView: View {
                         .lineLimit(1).truncationMode(.middle)
                 }
                 LabeledContent("Токен") { Text("••••••••••••").accessibilityLabel("Токен скрыт") }
-                Button { copy(credentials) } label: {
-                    Label(copied ? "Скопировано" : "Копировать данные", systemImage: copied ? "checkmark" : "doc.on.doc")
+                HStack {
+                    Button { copy(credentials); copiedPrompt = false } label: {
+                        Label(copied ? "Скопировано" : "Копировать данные", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    }
+                    Button(copiedPrompt ? "Скопировано" : "Копировать промпт") {
+                        let clipboard = NSPasteboard.general
+                        clipboard.clearContents()
+                        copiedPrompt = clipboard.setString("Покажи список файлов в подключённой рабочей папке.", forType: .string)
+                        copied = false
+                    }
                 }
+                Text("Вставьте URL и токен в чат Арены в режиме агента и отправьте сообщение.")
+                    .font(.caption).foregroundStyle(.secondary)
             } else if case .failed(let reason) = session.phase {
                 Text(reason).foregroundStyle(.secondary)
             } else if session.phase == .starting || session.phase == .verifying {
@@ -284,68 +294,37 @@ private struct OfferBanner: View {
 
 @MainActor
 private struct VoiceSetupView: View {
-    @State private var installTask: Task<Void, Never>?
-    @State private var status = ""
-    private let modelHash = "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"
-    private let downloadURL = URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin")!
+    @State private var launchError = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label("Локальная модель Whisper", systemImage: "mic").font(.title2.weight(.semibold))
-            Text("Модель русского и английского распознавания занимает около 60 МБ. Для записи и горячей клавиши потребуется сборка с поддержкой диктовки.")
-                .foregroundStyle(.secondary)
+            Label("Диктовка без набора текста", systemImage: "mic").font(.title2.weight(.semibold))
+            Text("Handy — голосовой ввод для браузера, редакторов и чатов. Поставьте курсор в поле и говорите: Handy превратит речь в текст и вставит его за вас. Распознавание работает на вашем компьютере.").foregroundStyle(.secondary)
+            Text("1. Установите и откройте Handy. Выдайте системные разрешения и скачайте многоязычную модель Whisper в Handy.")
+            Text("2. В настройках Handy выберите горячую клавишу и режим записи. Можно удерживать клавишу или нажимать её для запуска и остановки.")
+            Text("3. Поставьте курсор в поле и начните говорить. Индикатор покажет, что идёт запись. После её остановки дождитесь текста в поле. Сообщение отправьте сами.")
             HStack {
-                if installTask != nil {
-                    ProgressView().controlSize(.small)
-                    Button("Отменить") { installTask?.cancel() }
-                } else {
-                    Button("Скачать модель") { installTask = Task { await install() } }
-                        .buttonStyle(.borderedProminent)
-                }
-                Text(status).foregroundStyle(.secondary)
+                Button("Открыть Handy", action: openHandy).buttonStyle(.borderedProminent)
+                Link("Скачать Handy", destination: URL(string: "https://github.com/cjpais/Handy/releases/latest")!)
             }
         }
         .padding(24)
-        .onDisappear { installTask?.cancel() }
-    }
-
-    private func install() async {
-        status = "Загрузка модели…"
-        defer { installTask = nil }
-        do {
-            let files = FileManager.default
-            let root = try files.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                appropriateFor: nil, create: true).appendingPathComponent("Arena Bridge/Voice", isDirectory: true)
-            let model = root.appendingPathComponent("ggml-base-q5_1.bin")
-            try files.createDirectory(at: root, withIntermediateDirectories: true)
-            if try matches(model) { status = "Модель уже установлена."; return }
-            let (temporary, response) = try await URLSession.shared.download(from: downloadURL)
-            defer { try? files.removeItem(at: temporary) }
-            try Task.checkCancellation()
-            guard (response as? HTTPURLResponse)?.statusCode == 200,
-                  response.url?.scheme == "https", try matches(temporary) else {
-                status = "Загруженный файл не прошёл проверку."; return
-            }
-            let staging = root.appendingPathComponent(UUID().uuidString)
-            defer { try? files.removeItem(at: staging) }
-            try files.copyItem(at: temporary, to: staging)
-            try Task.checkCancellation()
-            if files.fileExists(atPath: model.path) { _ = try files.replaceItemAt(model, withItemAt: staging) }
-            else { try files.moveItem(at: staging, to: model) }
-            status = "Модель установлена."
-        } catch {
-            status = Task.isCancelled ? "Загрузка отменена." : "Не удалось скачать модель. Попробуйте ещё раз."
+        .alert("Не удалось открыть Handy", isPresented: $launchError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Откройте Handy из папки «Программы». Если Handy ещё не установлен, нажмите «Скачать Handy».")
         }
     }
 
-    private func matches(_ file: URL) throws -> Bool {
-        guard let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
-              (1...65_000_000).contains(size) else { return false }
-        let reader = try FileHandle(forReadingFrom: file)
-        defer { try? reader.close() }
-        var digest = SHA256()
-        while let chunk = try reader.read(upToCount: 65_536), !chunk.isEmpty { digest.update(data: chunk) }
-        return digest.finalize().map { String(format: "%02x", $0) }.joined() == modelHash
+    private func openHandy() {
+        let workspace = NSWorkspace.shared
+        guard let app = workspace.urlForApplication(withBundleIdentifier: "com.pais.handy") else {
+            launchError = true
+            return
+        }
+        workspace.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            if error != nil { Task { @MainActor in launchError = true } }
+        }
     }
 }
 
