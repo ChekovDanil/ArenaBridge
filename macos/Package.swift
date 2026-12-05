@@ -7,6 +7,7 @@ let package = Package(
     products: [.executable(name: "ArenaBridge", targets: ["ArenaBridge"])],
     targets: [
         .executableTarget(name: "ArenaBridge", path: "Sources"),
-        .testTarget(name: "ArenaBridgeTests", dependencies: ["ArenaBridge"], path: "Tests")
+        .testTarget(name: "ArenaBridgeTests", dependencies: ["ArenaBridge"], path: "Tests",
+                    exclude: ["test_worker.py"])
     ]
 )
