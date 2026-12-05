@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import SwiftUI
 
 @main
@@ -23,22 +24,27 @@ struct ArenaBridgeApp: App {
         }
         .defaultSize(width: 640, height: 480)
 
-        Settings { ComponentsView() }
+        Settings { ComponentsView().frame(width: 520, height: 220) }
+        Window("Голосовой ввод", id: "voice") { VoiceSetupView().frame(width: 465) }
+            .windowResizability(.contentSize)
     }
 }
 
 @MainActor
 private struct ConnectionView: View {
     let session: SessionModel
+    @Environment(\.openWindow) private var openWindow
     @AppStorage("workspace") private var workspace = ""
     @AppStorage("python") private var python = ""
     @AppStorage("cloudflared") private var cloudflared = ""
     @State private var copied = false
     @State private var copiedCredentials: Credentials?
+    @State private var showingGuide = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             header
+            OfferBanner()
             Divider()
             VStack(alignment: .leading, spacing: 8) {
                 Text("Рабочая папка").font(.headline)
@@ -63,12 +69,35 @@ private struct ConnectionView: View {
             }
             Spacer(minLength: 0)
             footer
+            HStack {
+                Text("Версия " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Инструкция") { showingGuide = true }
+                    .buttonStyle(.link)
+            }
+            .font(.caption)
         }
         .padding(28)
         .onChange(of: session.credentials) { _, updated in
             if updated != copiedCredentials { copied = false; copiedCredentials = nil }
         }
         .onDisappear { session.stop() }
+        .sheet(isPresented: $showingGuide) {
+            VStack(alignment: .leading, spacing: 15) {
+                Text("Как подключить Арену").font(.title2.weight(.semibold))
+                Text("1. Укажите Python 3 и cloudflared в настройках, выберите рабочую папку и запустите сеанс.")
+                Text("2. Скопируйте данные подключения. В настройках MCP в Арене добавьте адрес и токен.")
+                Text("3. Попросите Арену показать файлы выбранной папки. По окончании остановите сеанс в Arena Bridge.")
+                HStack {
+                    Link("Открыть Арену", destination: URL(string: "https://arena.ai/")!)
+                    Spacer()
+                    Button("Готово") { showingGuide = false }.keyboardShortcut(.defaultAction)
+                }
+            }
+            .padding(24)
+            .frame(width: 440)
+        }
         .alert(session.approval?.title ?? "Разрешение", isPresented: Binding(
             get: { session.approval != nil },
             set: { presented in
@@ -94,7 +123,12 @@ private struct ConnectionView: View {
                 Text("Доступ к выбранной рабочей папке").foregroundStyle(.secondary)
             }
             Spacer()
-            SettingsLink { Label("Настройки", systemImage: "gearshape") }
+            Button { openWindow(id: "voice") } label: { Label("Голосовой ввод", systemImage: "mic") }
+            Link(destination: URL(string: "https://arena.ai/")!) {
+                Image(systemName: "arrow.up.right.square").accessibilityLabel("Открыть Арену")
+            }
+            .help("Открыть Арену")
+            SettingsLink { Image(systemName: "gearshape").accessibilityLabel("Настройки") }
         }
     }
 
@@ -205,7 +239,6 @@ private struct ComponentsView: View {
             component("cloudflared", path: $cloudflared)
         }
         .formStyle(.grouped)
-        .frame(width: 520, height: 220)
     }
 
     private func component(_ name: String, path: Binding<String>) -> some View {
@@ -219,6 +252,100 @@ private struct ComponentsView: View {
                 .accessibilityLabel("Выбрать " + name)
             }
         }
+    }
+}
+
+@MainActor
+private struct OfferBanner: View {
+    private let code = "TEMNO50"
+    private let trialURL = URL(string: "https://temnovpn.online/trial")!
+    @State private var feedback = ""
+
+    var body: some View {
+        GroupBox {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("TEMNO VPN · 7 дней бесплатно").font(.headline)
+                    Text("Быстрый VPN · 50% скидка на подписку").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                Button(feedback.isEmpty ? code : feedback) {
+                    let clipboard = NSPasteboard.general
+                    clipboard.clearContents()
+                    feedback = clipboard.setString(code, forType: .string) ? "Скопировано" : "Повторить"
+                }
+                .accessibilityLabel("Скопировать промокод " + code)
+                Link("Попробовать бесплатно", destination: trialURL).controlSize(.small)
+            }
+            .padding(5)
+        }
+    }
+}
+
+@MainActor
+private struct VoiceSetupView: View {
+    @State private var installTask: Task<Void, Never>?
+    @State private var status = ""
+    private let modelHash = "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"
+    private let downloadURL = URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin")!
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("Локальная модель Whisper", systemImage: "mic").font(.title2.weight(.semibold))
+            Text("Модель русского и английского распознавания занимает около 60 МБ. Для записи и горячей клавиши потребуется сборка с поддержкой диктовки.")
+                .foregroundStyle(.secondary)
+            HStack {
+                if installTask != nil {
+                    ProgressView().controlSize(.small)
+                    Button("Отменить") { installTask?.cancel() }
+                } else {
+                    Button("Скачать модель") { installTask = Task { await install() } }
+                        .buttonStyle(.borderedProminent)
+                }
+                Text(status).foregroundStyle(.secondary)
+            }
+        }
+        .padding(24)
+        .onDisappear { installTask?.cancel() }
+    }
+
+    private func install() async {
+        status = "Загрузка модели…"
+        defer { installTask = nil }
+        do {
+            let files = FileManager.default
+            let root = try files.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                appropriateFor: nil, create: true).appendingPathComponent("Arena Bridge/Voice", isDirectory: true)
+            let model = root.appendingPathComponent("ggml-base-q5_1.bin")
+            try files.createDirectory(at: root, withIntermediateDirectories: true)
+            if try matches(model) { status = "Модель уже установлена."; return }
+            let (temporary, response) = try await URLSession.shared.download(from: downloadURL)
+            defer { try? files.removeItem(at: temporary) }
+            try Task.checkCancellation()
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  response.url?.scheme == "https", try matches(temporary) else {
+                status = "Загруженный файл не прошёл проверку."; return
+            }
+            let staging = root.appendingPathComponent(UUID().uuidString)
+            defer { try? files.removeItem(at: staging) }
+            try files.copyItem(at: temporary, to: staging)
+            try Task.checkCancellation()
+            if files.fileExists(atPath: model.path) { _ = try files.replaceItemAt(model, withItemAt: staging) }
+            else { try files.moveItem(at: staging, to: model) }
+            status = "Модель установлена."
+        } catch {
+            status = Task.isCancelled ? "Загрузка отменена." : "Не удалось скачать модель. Попробуйте ещё раз."
+        }
+    }
+
+    private func matches(_ file: URL) throws -> Bool {
+        guard let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
+              (1...65_000_000).contains(size) else { return false }
+        let reader = try FileHandle(forReadingFrom: file)
+        defer { try? reader.close() }
+        var digest = SHA256()
+        while let chunk = try reader.read(upToCount: 65_536), !chunk.isEmpty { digest.update(data: chunk) }
+        return digest.finalize().map { String(format: "%02x", $0) }.joined() == modelHash
     }
 }
 
