@@ -105,7 +105,20 @@ final class SessionModelTests: XCTestCase {
 
         let worker = try PythonWorker(python: URL(fileURLWithPath: python),
             cloudflared: URL(fileURLWithPath: cloudflared), workspace: workspace,
-            resources: URL(fileURLWithPath: resources))
+            resources: URL(fileURLWithPath: resources)) { event in
+                switch event.event {
+                case "connection", "client_ready", "tunnel_registered", "tunnel_disconnected":
+                    print("Cloudflare fixture event: \(event.event)")
+                case "error", "log":
+                    guard let message = event.message,
+                          event.event == "error" || message.hasPrefix("Cloudflare · ") else { return }
+                    let redacted = message
+                        .replacingOccurrences(of: #"https?://\S+"#, with: "[URL]", options: .regularExpression)
+                        .replacingOccurrences(of: #"[A-Za-z0-9_-]{32,}"#, with: "[value]", options: .regularExpression)
+                    print("Cloudflare fixture: \(redacted.prefix(400))")
+                default: break
+                }
+            }
         defer { worker.stop() }
         let model = SessionModel()
         defer { model.stop() }
