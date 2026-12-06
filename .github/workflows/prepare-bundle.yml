@@ -1,0 +1,22 @@
+name: Transfer reviewed source commit
+on:
+  push:
+    branches: ['review/layout-transfer']
+    paths: ['.github/workflows/prepare-bundle.yml']
+permissions:
+  contents: write
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          set -euo pipefail
+          echo 'd313376b3213ca9c7a1c9766ffd20e97d5a35273e05c5bccddd90e7cb471ccaf  repository-layout.bundle' | sha256sum -c
+          git bundle verify repository-layout.bundle
+          git fetch ./repository-layout.bundle refs/heads/review/repository-layout
+          test "$(git rev-parse FETCH_HEAD)" = '019447b2e0cd397b5935204f7959be664b0bd154'
+          test "$(git rev-parse 'FETCH_HEAD^')" = 'e6431cf89d276a1e7e3042a2f3c2c4edba56b309'
+          git push origin FETCH_HEAD:refs/heads/review/repository-layout
