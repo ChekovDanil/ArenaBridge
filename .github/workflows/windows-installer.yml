@@ -1,0 +1,68 @@
+name: Windows installer
+
+on:
+  push:
+    paths: ['*.cs', '*.ps1', '*.py', 'VERSION', 'app.manifest', 'quick-tunnel.yml', '.github/workflows/windows-installer.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.8'
+          architecture: x64
+      - name: Install previous release, build, and exercise the MSI lifecycle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $previous = Join-Path $env:RUNNER_TEMP 'previous.msi'
+          $version = (Get-Content VERSION -Raw).Trim()
+          $candidate = Join-Path $env:RUNNER_TEMP "Arena-Bridge-$version-Setup-x64.msi"
+          $appDir = Join-Path $env:LOCALAPPDATA 'Programs/ArenaBridge'
+          $app = Join-Path $appDir 'ArenaBridge.exe'
+          function Invoke-Msi($action, $package, $label) {
+            $log = Join-Path $env:RUNNER_TEMP "$label.log"
+            $process = Start-Process msiexec -ArgumentList "$action `"$package`" /qn /norestart /L*v `"$log`"" -PassThru -Wait
+            if ($process.ExitCode -ne 0) {
+              Get-Content $log -Tail 100
+              throw "Windows Installer returned $($process.ExitCode) for $label"
+            }
+          }
+          function Test-InstalledApp($label) {
+            if ((Get-Item $app).VersionInfo.FileVersion -ne "$version.0") { throw "Unexpected installed version in $label" }
+            $snapshot = Join-Path $env:RUNNER_TEMP "$label.png"
+            $run = Start-Process $app -ArgumentList "--snapshot `"$snapshot`"" -Wait -PassThru
+            if ($run.ExitCode -ne 0 -or !(Test-Path $snapshot)) { throw "Window rendering failed in $label" }
+            & "$appDir/runtime/python.exe" -I -B -c "import ssl, http.server, project_tools"
+            if ($LASTEXITCODE) { throw 'Installed Python runtime failed' }
+          }
+          Invoke-WebRequest 'https://github.com/ChekovDanil/ArenaBridge/releases/download/windows-v1.9.17/Arena-Bridge-1.9.17-Setup-x64.msi' -OutFile $previous
+          if ((Get-FileHash $previous).Hash -ne 'AD3BB57A53A348B30715683A7EEC7C1A70AF4A10E117054748A6FA3C882C95E6') { throw 'Unexpected previous installer' }
+          Invoke-Msi /i $previous 'baseline-install'
+          $pythonRoot = Split-Path (Get-Command python.exe).Source
+          ./Build.ps1 -UnrealPython $pythonRoot -Cloudflared "$appDir/cloudflared.exe" -ApacheLicense ./Apache-2.0.txt -Output $candidate
+          Invoke-Msi /i $candidate 'upgrade'
+          Test-InstalledApp 'upgraded'
+          Invoke-Msi /x $candidate 'remove-upgrade'
+          if (Test-Path $app) { throw 'Executable remained after uninstall' }
+          Invoke-Msi /i $candidate 'clean-install'
+          Test-InstalledApp 'clean'
+          Invoke-Msi /x $candidate 'remove-clean'
+          if (Test-Path $app) { throw 'Executable remained after clean uninstall' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Arena-Bridge-Windows-x64
+          path: ${{ runner.temp }}/Arena-Bridge-*-Setup-x64.msi
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: Windows-installer-logs
+          path: ${{ runner.temp }}/*.log
