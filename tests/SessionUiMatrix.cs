@@ -76,7 +76,7 @@ internal static class SessionUiMatrix
         if (failure != null) throw new InvalidOperationException("Voice setup failed.", failure);
     }
 
-    private static void CheckLocalHelp(MainWindow window, Button action, string title, string packageCommand)
+    private static void CheckLocalHelp(Button action, string title)
     {
         bool verified = false;
         using (var timer = new Timer { Interval = 60 })
@@ -85,15 +85,14 @@ internal static class SessionUiMatrix
                 var dialog = Application.OpenForms.Cast<Form>().FirstOrDefault(form => form.Text == title + " · Как подключить");
                 if (dialog == null) return;
                 timer.Stop();
-                var command = All(dialog).OfType<TextBox>().Single();
-                verified = command.ReadOnly && command.Text.Contains(packageCommand) &&
-                    All(dialog).OfType<Button>().Any(button => button.Text == "Копировать команду Codex" && button.Visible);
+                var available = All(dialog).OfType<Button>().Where(button => button.Visible).Select(button => button.Text).ToArray();
+                verified = available.Contains("Добавить в Codex") && available.Contains("Копировать команду Codex");
                 dialog.Close();
             };
             timer.Start();
             action.PerformClick();
         }
-        Require(verified, title + " opens the setup instructions and displays the expected CLI command");
+        Require(verified, title + " shows the one-click setup and its manual fallback");
     }
 
     [STAThread]
@@ -213,11 +212,11 @@ internal static class SessionUiMatrix
             Require(Get<CatalogView>(window, "catalog").Visible, "catalog remains integrated");
             var setupButton = All(window).OfType<Button>().Single(button => button.Text == "Как подключить");
             Require(setupButton.Visible, "Playwright shows a setup action");
-            CheckLocalHelp(window, setupButton, "Playwright", "npx -y @playwright/mcp");
+            CheckLocalHelp(setupButton, "Playwright");
             var catalogList = All(window).OfType<CatalogList>().Single();
             catalogList.SelectRow(1);
             Require(catalogList.Current.Title == "Chrome DevTools" && setupButton.Visible, "Chrome DevTools shows a setup action");
-            CheckLocalHelp(window, setupButton, "Chrome DevTools", "npx -y chrome-devtools-mcp");
+            CheckLocalHelp(setupButton, "Chrome DevTools");
             catalogList.SelectRow(2);
             Require(catalogList.Current.Title == "Context7" && setupButton.Text == "Подключить…", "remote MCP shows a different action");
 
