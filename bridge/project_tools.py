@@ -15,6 +15,7 @@ import secrets
 
 
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+WINDOWS_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
 MAX_TEXT = 512 * 1024
 MAX_OUTPUT = 24 * 1024
 SKIP = {".git", ".hg", ".svn", ".venv", "__pycache__", "node_modules", "vendor", ".next", "dist", "build", "bin", "obj"}
@@ -30,7 +31,7 @@ def read_bounded(path, limit=MAX_TEXT):
 
 
 def clean_entry(entry, kind):
-    return kind(entry.st_mode) and not getattr(entry, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    return kind(entry.st_mode) and not getattr(entry, "st_file_attributes", 0) & WINDOWS_REPARSE_POINT
 
 
 def installed_tool(*parts):
@@ -297,9 +298,14 @@ class ProjectWorkspace:
             raise ToolError("The file and staged options apply to diff.")
         if type(args.get("staged", False)) is not bool:
             raise ToolError("staged must be true or false.")
-        git = installed_tool("Git", "cmd", "git.exe")
-        if git is None:
-            raise ToolError("Git for Windows was not found. Install Git to use local Git tools.")
+        if sys.platform == "darwin":
+            git = Path("/usr/bin/git")
+            if not os.access(git, os.X_OK):
+                raise ToolError("Install the Xcode Command Line Tools to use local Git tools.")
+        else:
+            git = installed_tool("Git", "cmd", "git.exe")
+            if git is None:
+                raise ToolError("Git for Windows was not found. Install Git to use local Git tools.")
         root = self.session.workspace_root
         directory = self.session.workspace_path(args.get("path", ""))
         relative = directory.relative_to(root)
@@ -426,7 +432,7 @@ class ProjectWorkspace:
             raise ToolError("Choose an available check returned by pc_project_checks.")
         self.session.ensure_job_slot()
         label, command = selected
-        self.session.approve("Запустить проверку проекта?", f"{label}\n{folder}\nБудет запущен код проекта.")
+        self.session.approve("Запустить проверку проекта?", f"{label}\n{folder}\nКод проекта запустится с правами текущего пользователя. Система может разрешить ему доступ за пределами папки.")
         if self.checks(value) != (folder, commands):
             raise ToolError("The project's check configuration changed. List checks and try again.")
         return self.session.queue_project_job(name, folder, command=command)

@@ -8,6 +8,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $source = $PSScriptRoot
+$bridgeSource = Join-Path (Split-Path -Parent $source) 'bridge'
 $build = Join-Path $source 'build'
 $stage = Join-Path $build 'stage'
 $runtime = Join-Path $stage 'runtime'
@@ -63,8 +64,8 @@ if ($UpdateFeedUrl -ne '') {
     (Join-Path $source 'ReleaseUpdates.cs') (Join-Path $source 'FolderPicker.cs') $versionSource
 if ($LASTEXITCODE -ne 0) { throw 'Compilation failed.' }
 
-foreach ($name in @('bridge.py', 'quick-tunnel.yml')) { Copy-Item -LiteralPath (Join-Path $source $name) -Destination $stage -Force }
-Copy-Item -LiteralPath (Join-Path $source 'project_tools.py') -Destination $runtime -Force
+foreach ($name in @('bridge.py', 'quick-tunnel.yml')) { Copy-Item -LiteralPath (Join-Path $bridgeSource $name) -Destination $stage -Force }
+Copy-Item -LiteralPath (Join-Path $bridgeSource 'project_tools.py') -Destination $runtime -Force
 Copy-Item -LiteralPath $Cloudflared -Destination (Join-Path $stage 'cloudflared.exe') -Force
 Copy-Item -LiteralPath $ApacheLicense -Destination (Join-Path $stage 'Cloudflared-License.txt') -Force
 foreach ($name in @('python.exe','python3.dll','python311.dll','vcruntime140.dll','vcruntime140_1.dll')) {
