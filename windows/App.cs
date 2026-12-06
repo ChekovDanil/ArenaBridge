@@ -278,7 +278,7 @@ namespace ArenaBridge
             tabs.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 128));
             tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 122));
-            tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 188));
+            tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 214));
             tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             pcMode = new NavigationButton("Компьютер"); catalogMode = new NavigationButton("Каталог MCP");
             foreach (Button button in new[] { pcMode, catalogMode }) { button.Margin = Padding.Empty; button.Dock = DockStyle.Fill; }
