@@ -19,12 +19,92 @@ namespace ArenaBridge
     internal sealed class CatalogEntry
     {
         internal string Name, Title, Description, Version, Documentation, Repository, Mode, PackageTypes, Steps;
-        internal string CodexSetup, SetupRequirements;
+        internal string CodexSetup, CodexName, SetupRequirements;
         internal string[] Endpoints = new string[0];
         internal bool Saved;
         internal int Stars;
         internal string Category, Connection;
         public override string ToString() { return Title; }
+    }
+
+    internal static class CodexRegistration
+    {
+        internal static string Add(string name, string command)
+        {
+            try
+            {
+                string executable = FindOnPath("codex.exe") ?? FindOnPath("codex.cmd") ?? FindPackagedCli();
+                if (executable == null) return "Codex CLI не найден. Установите Codex CLI, затем повторите.";
+                if (FindOnPath("npx.cmd") == null && FindOnPath("npx.exe") == null)
+                    return "npm не найден. Установите Node.js с npm, затем перезапустите Arena Bridge.";
+
+                var servers = Discovery.Json.Deserialize<Dictionary<string, object>[]>(Run(executable, "mcp list --json"));
+                if (servers == null) return "Не удалось прочитать список серверов Codex.";
+                if (servers.Any(server => server.ContainsKey("name") && Equals(server["name"], name)))
+                    return "В Codex уже есть запись «" + name + "». Проверьте её в настройках MCP.";
+
+                Run(executable, "mcp add " + name + " " + command);
+                return "Сервер добавлен. Перезапустите Codex и откройте новый сеанс.";
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is TimeoutException ||
+                ex is ArgumentException || ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception)
+            {
+                return "Codex не сохранил настройку. Попробуйте выполнить команду в терминале.";
+            }
+        }
+
+        private static string FindOnPath(string name)
+        {
+            foreach (string entry in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
+            {
+                string directory = entry.Trim().Trim('"');
+                if (directory.Length < 3 || directory[1] != ':' || directory[2] != '\\') continue;
+                string path = Path.Combine(directory, name);
+                if (File.Exists(path)) return path;
+            }
+            return null;
+        }
+
+        private static string FindPackagedCli()
+        {
+            string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps");
+            try
+            {
+                return Directory.EnumerateDirectories(root, "OpenAI.Codex_*__2p2nqsd0c76g0")
+                    .Select(path => new {
+                        Path = Path.Combine(path, "app", "resources", "codex.exe"),
+                        Version = Version.TryParse(Path.GetFileName(path).Split('_')[1], out var version) ? version : new Version()
+                    })
+                    .OrderByDescending(entry => entry.Version)
+                    .Select(entry => entry.Path).FirstOrDefault(File.Exists);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { return null; }
+        }
+
+        private static string Run(string executable, string arguments)
+        {
+            bool shim = executable.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase);
+            var info = new ProcessStartInfo {
+                FileName = shim ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : executable,
+                Arguments = shim ? "/d /v:off /s /c \"\"%ARENA_BRIDGE_CODEX_CLI%\" " + arguments + "\"" : arguments,
+                WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            if (shim) info.EnvironmentVariables["ARENA_BRIDGE_CODEX_CLI"] = executable;
+            using (var process = Process.Start(info))
+            {
+                var output = process.StandardOutput.ReadToEndAsync();
+                var error = process.StandardError.ReadToEndAsync();
+                if (!process.WaitForExit(15000))
+                {
+                    if (!process.HasExited) process.Kill();
+                    throw new TimeoutException();
+                }
+                if (process.ExitCode != 0 || !Task.WaitAll(new Task[] { output, error }, 1000))
+                    throw new InvalidOperationException("Codex MCP command failed.");
+                return output.Result;
+            }
+        }
     }
 
     internal sealed class CatalogPage
@@ -78,10 +158,10 @@ namespace ArenaBridge
         internal static readonly CatalogEntry[] Popular = {
             Featured("microsoft/playwright-mcp", "Playwright", 39921, "Браузер и тесты", "Проверка веб-интерфейсов в браузере.",
                 steps: "Запускается на компьютере. Подключите в Codex или другом клиенте с поддержкой stdio.",
-                codexSetup: "codex mcp add playwright -- cmd /d /c npx -y @playwright/mcp@latest", requirements: "Требуется Node.js 20 или новее и Codex CLI."),
+                codexName: "playwright", codexSetup: "-- cmd /d /c npx -y @playwright/mcp@latest", requirements: "Требуется Node.js 20 или новее и Codex CLI."),
             Featured("ChromeDevTools/chrome-devtools-mcp", "Chrome DevTools", 58439, "Браузер и тесты", "Консоль, сетевые запросы и производительность страницы.",
                 steps: "Запускается на компьютере. Подключите в Codex или другом клиенте с поддержкой stdio.",
-                codexSetup: "codex mcp add chrome-devtools -- cmd /d /c npx -y chrome-devtools-mcp@latest", requirements: "Требуются Node.js LTS с npm, актуальный Chrome и Codex CLI."),
+                codexName: "chrome-devtools", codexSetup: "-- cmd /d /c npx -y chrome-devtools-mcp@latest", requirements: "Требуются Node.js LTS с npm, актуальный Chrome и Codex CLI."),
             Featured("upstash/context7", "Context7", 65156, "Код и документация", "Документация библиотек и примеры кода.", "https://mcp.context7.com/mcp"),
             Featured("github/github-mcp-server", "GitHub", 34608, "Код и документация", "Репозитории, задачи и пул-реквесты GitHub.", "https://api.githubcopilot.com/mcp/", "Нужен вход"),
             Featured("DeusData/codebase-memory-mcp", "Codebase Memory", 48905, "Код и документация", "Поиск по структуре проекта и связям в коде."),
@@ -142,12 +222,13 @@ namespace ArenaBridge
         }
 
         private static CatalogEntry Featured(string repo, string title, int stars, string category, string description,
-            string url = null, string connection = null, string steps = null, string codexSetup = null, string requirements = null)
+            string url = null, string connection = null, string steps = null, string codexSetup = null, string requirements = null, string codexName = null)
         {
             var entry = Service("github/" + repo, title, category, description, "https://github.com/" + repo,
                 url, connection ?? (codexSetup != null ? "Локальный MCP" : url == null ? "Локальная установка" : null), steps);
             entry.Stars = stars;
             entry.CodexSetup = codexSetup;
+            entry.CodexName = codexName;
             entry.SetupRequirements = requirements;
             return entry;
         }
@@ -924,29 +1005,43 @@ namespace ArenaBridge
         {
             using (var dialog = new Form { Text = item.Title + " · Как подключить", StartPosition = FormStartPosition.CenterParent,
                 FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
-                ClientSize = new Size(666, 254), BackColor = Theme.Surface, ForeColor = Theme.Text, Font = Font, AutoScaleMode = AutoScaleMode.Dpi })
+                ClientSize = new Size(666, 252), BackColor = Theme.Surface, ForeColor = Theme.Text, Font = Font, AutoScaleMode = AutoScaleMode.Dpi })
             {
                 dialog.HandleCreated += (sender, args) => Theme.ApplyWindowChrome(dialog);
                 var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18), ColumnCount = 1, RowCount = 6,
                     BackColor = Theme.Surface };
                 foreach (int height in new[] { 28, 29, 40, 40, 29, 40 }) panel.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
                 panel.Controls.Add(Theme.Label(item.SetupRequirements, color: Theme.Muted), 0, 0);
-                panel.Controls.Add(Theme.Label("Codex · выполните команду в терминале и перезапустите Codex."), 0, 1);
+                panel.Controls.Add(Theme.Label("Добавьте сервер в Codex. При первом запуске Codex скачает пакет через npm."), 0, 1);
                 var command = Input("Команда для Codex");
                 command.ReadOnly = true;
-                command.Text = item.CodexSetup;
+                command.Text = "codex mcp add " + item.CodexName + " " + item.CodexSetup;
                 var surface = Theme.InputSurface(command);
                 surface.Dock = DockStyle.Fill;
                 surface.Margin = new Padding(0, 0, 0, 7);
                 panel.Controls.Add(surface, 0, 2);
-                var copy = Theme.Button("Копировать команду Codex", true);
+                var copy = Theme.Button("Копировать команду Codex");
                 copy.Anchor = AnchorStyles.Left;
                 copy.Click += (sender, args) => {
                     try { Clipboard.SetText(command.Text); copy.Text = "Команда скопирована"; log?.Invoke("Каталог MCP · скопирована команда настройки."); }
                     catch (ExternalException) { copy.Text = "Повторить копирование"; }
                 };
-                panel.Controls.Add(copy, 0, 3);
-                panel.Controls.Add(Theme.Label("Веб-клиенту нужен поддерживаемый HTTPS MCP URL.", color: Theme.Muted), 0, 4);
+                var add = Theme.Button("Добавить в Codex", true);
+                var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, WrapContents = false };
+                actions.Controls.AddRange(new Control[] { add, copy });
+                panel.Controls.Add(actions, 0, 3);
+                var instruction = Theme.Label("Для веб-клиента нужен доступный ему HTTPS MCP URL.", color: Theme.Muted);
+                instruction.AutoSize = false;
+                instruction.Dock = DockStyle.Fill;
+                panel.Controls.Add(instruction, 0, 4);
+                add.Click += async (sender, args) => {
+                    add.Enabled = false;
+                    instruction.Text = "Проверяем настройки Codex…";
+                    string result = await Task.Run(() => CodexRegistration.Add(item.CodexName, item.CodexSetup));
+                    if (dialog.IsDisposed) return;
+                    instruction.Text = result;
+                    add.Enabled = true;
+                };
                 var docs = Theme.Button("Инструкция разработчика ↗");
                 docs.Anchor = AnchorStyles.Left;
                 docs.Click += (sender, args) => OpenSource();
