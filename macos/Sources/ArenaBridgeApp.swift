@@ -30,7 +30,7 @@ struct ArenaBridgeApp: App {
 }
 
 @MainActor
-private struct ConnectionView: View {
+struct ConnectionView: View {
     let session: SessionModel
     @Environment(\.openWindow) private var openWindow
     @AppStorage("workspace") private var workspace = ""
@@ -257,7 +257,7 @@ private struct ConnectionView: View {
 }
 
 @MainActor
-private struct ComponentsView: View {
+struct ComponentsView: View {
     @AppStorage("python") private var python = ""
     @AppStorage("cloudflared") private var cloudflared = ""
 
@@ -317,7 +317,7 @@ private struct OfferBanner: View {
 }
 
 @MainActor
-private struct VoiceSetupView: View {
+struct VoiceSetupView: View {
     @State private var launchError = false
 
     var body: some View {
