@@ -823,7 +823,7 @@ namespace ArenaBridge
             string steps = item.Steps ?? (item.Connection == "Нужен вход"
                 ? "Откройте инструкцию и войдите в сервис через поддерживаемый MCP-клиент. Для проверки с токеном используйте токен этого сервиса."
                 : hasAddresses
-                ? "Нажмите «Подключить…», проверьте ответ MCP и скопируйте данные в Арену."
+                ? "Нажмите «Подключить…», проверьте ответ MCP и добавьте URL в клиент с поддержкой внешних MCP."
                 : "Откройте «Инструкция». Если сервер запускается локально, подключите его в клиенте с поддержкой stdio. Для Арены нужен доступный ей HTTPS MCP URL.");
             meta.Text = Kind(item) + (String.IsNullOrEmpty(item.Version) ? "" : "  ·  " + item.Version);
             details.Text = item.Description + "\r\n" + steps;
