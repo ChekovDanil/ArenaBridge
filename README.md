@@ -1,4 +1,12 @@
-# Arena Bridge 1.9.1
+# Arena Bridge
+
+## Скачать и начать работу
+
+- [Скачать Arena Bridge для Windows](https://github.com/ChekovDanil/ArenaBridge/releases/tag/windows-v1.9.17)
+- [Скачать Arena Bridge для macOS](https://github.com/ChekovDanil/ArenaBridge/releases/tag/macos-v0.1.1)
+- [Гайд по установке и первому подключению](ArenaBridge-Guide.md)
+
+## Документация Windows
 
 Windows-приложение для подключения Арены к ПК, Unreal Editor и Blender. Установщик `Arena-Bridge-1.9.1-Setup-x64.msi` добавляет ярлык **Arena Bridge** в меню «Пуск». Удаление доступно через параметры приложений Windows. Пакет включает Python и Cloudflare Tunnel. Для Unreal и Blender нужны их собственные установки.
 
