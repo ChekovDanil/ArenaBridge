@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -59,7 +59,15 @@ namespace ArenaBridge
             paint.Graphics.Clear(Theme.Bg);
             Color text = Enabled && Selected ? Theme.Text : Theme.Muted;
             const TextFormatFlags flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding;
-            TextRenderer.DrawText(paint.Graphics, Text, Font, ClientRectangle, text, flags);
+            var bounds = ClientRectangle;
+            if (AccessibleRole == AccessibleRole.PushButton)
+            {
+                using (var glyph = new Font("Segoe MDL2 Assets", 12))
+                    TextRenderer.DrawText(paint.Graphics, "\uE720", glyph, new Rectangle(0, 0, 22, Height), text, flags);
+                bounds.X += 25;
+                bounds.Width -= 25;
+            }
+            TextRenderer.DrawText(paint.Graphics, Text, Font, bounds, text, flags);
             if (Selected)
             {
                 int labelWidth = TextRenderer.MeasureText(paint.Graphics, Text, Font, ClientSize, flags).Width;
@@ -94,10 +102,10 @@ namespace ArenaBridge
 
     internal static class Theme
     {
-        internal static readonly Color Bg = Color.FromArgb(22, 22, 22), Surface = Color.FromArgb(34, 34, 34),
-            Field = Color.FromArgb(49, 49, 49), Text = Color.FromArgb(244, 244, 244),
-            Muted = Color.FromArgb(195, 195, 195), Disabled = Color.FromArgb(152, 152, 152),
-            Accent = Color.FromArgb(222, 222, 222), Selected = Color.FromArgb(66, 66, 66),
+        internal static readonly Color Bg = Color.FromArgb(20, 24, 31), Surface = Color.FromArgb(31, 38, 48),
+            Field = Color.FromArgb(45, 54, 68), Text = Color.FromArgb(244, 244, 244),
+            Muted = Color.FromArgb(177, 188, 203), Disabled = Color.FromArgb(152, 152, 152),
+            Accent = Color.FromArgb(130, 219, 201), Selected = Color.FromArgb(57, 70, 81),
             Success = Color.FromArgb(153, 222, 181), Error = Color.FromArgb(246, 165, 167);
         internal const int ActionHeight = 32;
         internal const float TitleSize = 21, SectionSize = 12, CaptionSize = 11;
@@ -125,8 +133,8 @@ namespace ArenaBridge
                 FlatStyle = FlatStyle.Flat, BackColor = primary ? Accent : Color.Transparent, ForeColor = primary ? Bg : Text,
                 Font = Font(), Cursor = Cursors.Hand };
             button.FlatAppearance.BorderSize = 0;
-            button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(210, 210, 210) : Field;
-            button.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(186, 186, 186) : Selected;
+            button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(158, 232, 218) : Field;
+            button.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(106, 192, 177) : Selected;
             return button;
         }
 
@@ -191,13 +199,15 @@ namespace ArenaBridge
         private readonly string workspaceFile;
         private readonly List<string> recentWorkspaces;
         private readonly NavigationButton pcMode, catalogMode;
-        private readonly Panel content;
+        private readonly Panel content, sessionScroll;
+        private readonly Control offerBanner;
         private readonly TableLayoutPanel sessionLayout;
         private CatalogView catalog;
         private bool catalogVisible;
         private readonly TableLayoutPanel options;
         private readonly Label heading, setupTitle, description, status, editorStatus, feedback, connectionHint, urlValue, pasteHint;
         private readonly TableLayoutPanel connectionDetails;
+        private readonly Label sessionTitle;
         private readonly Button journalButton;
         private readonly Button start, stop, copyBoth, copyPrompt, openRenders;
         private readonly StringBuilder journalText = new StringBuilder();
@@ -257,10 +267,10 @@ namespace ArenaBridge
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
             Controls.Add(layout);
 
-            status = Theme.Label("●  Неактивно", color: Theme.Error);
+            status = Theme.Label("●  Неактивно", color: Theme.Muted);
 
             var tabs = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, Margin = new Padding(0, 0, 0, 4) };
             tabs.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -277,40 +287,52 @@ namespace ArenaBridge
             catalogMode.Click += (sender, args) => { AddLog("Интерфейс · открыт каталог MCP."); OpenCatalog(); };
             tabs.Controls.Add(pcMode, 0, 0);
             tabs.Controls.Add(catalogMode, 1, 0);
-            var updates = Theme.Button("Обновления");
+            var updates = Theme.Button("↻");
+            updates.AccessibleName = "Проверить обновления";
+            updates.Font = Theme.Font(15);
+            updates.ForeColor = Theme.Muted;
+            var updateTip = new ToolTip();
+            updateTip.SetToolTip(updates, updates.AccessibleName);
+            updates.Disposed += (sender, args) => updateTip.Dispose();
             updates.Anchor = AnchorStyles.Right;
             updates.Click += async (sender, args) => { AddLog("Интерфейс · запрошена проверка обновлений."); await CheckForUpdates(true); };
-            var voice = new NavigationButton("Голосовой ввод") { Margin = Padding.Empty, Dock = DockStyle.Fill };
+            var voice = new NavigationButton("Голосовой ввод") { AccessibleRole = AccessibleRole.PushButton, Margin = Padding.Empty, Dock = DockStyle.Fill };
             voice.Click += (sender, args) => ShowVoiceSetup();
             tabs.Controls.Add(voice, 2, 0);
-            var arena = Theme.Button("Открыть Арену");
+            var arena = Theme.Button("Arena ↗");
+            arena.ForeColor = Theme.Muted;
             arena.Click += (sender, args) => OpenWebPage("https://arena.ai/");
             var utilityTabs = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty,
                 FlowDirection = FlowDirection.RightToLeft, WrapContents = false };
             utilityTabs.Controls.Add(arena);
-            utilityTabs.Controls.Add(updates);
+            
             tabs.Controls.Add(utilityTabs, 3, 0);
             layout.Controls.Add(tabs, 0, 0);
-            layout.Controls.Add(CreateOfferBanner(), 0, 1);
+            offerBanner = CreateOfferBanner();
+            layout.Controls.Add(offerBanner, 0, 1);
 
             content = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
-            sessionLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Margin = Padding.Empty };
+            sessionScroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Margin = Padding.Empty };
+            sessionLayout = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, RowCount = 6, Margin = Padding.Empty };
             sessionLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            foreach (int height in new[] { 64, SetupHeight, ConnectionIdleHeight, 40 }) sessionLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
+            foreach (int height in new[] { 50, SetupHeight, ConnectionIdleHeight, 40 }) sessionLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
             sessionLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
             sessionLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            content.Controls.Add(sessionLayout);
+            sessionScroll.Controls.Add(sessionLayout);
+            content.Controls.Add(sessionScroll);
             layout.Controls.Add(content, 0, 2);
-            var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = Padding.Empty };
+            var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, Margin = Padding.Empty };
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             var version = Theme.Label("Версия " + ReleaseUpdates.Current.ToString(3), color: Theme.Muted);
             version.Anchor = AnchorStyles.Left;
-            footer.Controls.Add(version, 0, 0);
+            footer.Controls.Add(updates, 0, 0);
+            footer.Controls.Add(version, 1, 0);
             var guide = new LinkLabel { Text = "Инструкция", AutoSize = true, Anchor = AnchorStyles.Right,
-                LinkColor = Theme.Text, ActiveLinkColor = Theme.Accent, VisitedLinkColor = Theme.Text };
+                LinkColor = Theme.Muted, ActiveLinkColor = Theme.Accent, VisitedLinkColor = Theme.Muted };
             guide.LinkClicked += (sender, args) => ShowGuide();
-            footer.Controls.Add(guide, 1, 0);
+            footer.Controls.Add(guide, 2, 0);
             layout.Controls.Add(footer, 0, 3);
 
             heading = Theme.Label("", Theme.TitleSize);
@@ -351,9 +373,10 @@ namespace ArenaBridge
             connection.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
             connection.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             var header = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
-            var sessionTitle = Theme.Label("Сеанс", Theme.SectionSize);
+            sessionTitle = Theme.Label("2. Запустите сеанс", Theme.SectionSize);
             sessionTitle.Dock = DockStyle.Left;
             sessionTitle.AutoSize = false;
+            sessionTitle.Width = 245;
             sessionTitle.TextAlign = ContentAlignment.MiddleLeft;
             launchActions.Dock = DockStyle.Right;
             header.Controls.Add(sessionTitle);
@@ -372,8 +395,7 @@ namespace ArenaBridge
             maskedToken.AccessibleName = "Токен скрыт";
             connectionDetails.Controls.Add(OutputRow("MCP URL", urlValue), 0, 0);
             connectionDetails.Controls.Add(OutputRow("Токен", maskedToken), 0, 1);
-            copyBoth = Theme.Button("Копировать данные");
-            copyBoth.BackColor = Theme.Field;
+            copyBoth = Theme.Button("Копировать данные", true);
             copyBoth.Click += (sender, args) => Copy(ConnectionData(), "Данные для Арены скопированы.");
             copyPrompt = Theme.Button("Копировать промпт и данные");
             copyPrompt.BackColor = Theme.Surface;
@@ -397,6 +419,7 @@ namespace ArenaBridge
             activityHeading.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             journalButton = Theme.Button("Журнал сеанса");
             journalButton.Anchor = AnchorStyles.Left;
+            journalButton.ForeColor = Theme.Muted;
             journalButton.Click += (sender, args) => OpenJournal();
             editorStatus.Margin = new Padding(15, 0, 0, 0);
             editorStatus.Anchor = AnchorStyles.Left;
@@ -552,7 +575,8 @@ namespace ArenaBridge
         {
             catalogVisible = false;
             catalog?.Hide();
-            sessionLayout.Show();
+            sessionScroll.Show();
+            offerBanner.Show();
             UpdateNavigation();
         }
 
@@ -584,7 +608,8 @@ namespace ArenaBridge
                 content.Controls.Add(catalog);
             }
             catalogVisible = true;
-            sessionLayout.Hide();
+            sessionScroll.Hide();
+            offerBanner.Hide();
             catalog.Show();
             catalog.BringToFront();
             UpdateNavigation();
@@ -613,7 +638,7 @@ namespace ArenaBridge
         private void RenderPc()
         {
             heading.Text = "Подключение к Арене";
-            setupTitle.Text = "Область доступа";
+            setupTitle.Text = "1. Выберите область доступа";
             var scope = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty, BackColor = Theme.Surface };
             var folderScope = new ScopeRadioButton { Text = "Рабочая папка", Checked = !wholeComputer, AutoSize = true, Margin = new Padding(0, 4, 22, 0) };
             var computerScope = new ScopeRadioButton { Text = "Весь компьютер", Checked = wholeComputer, AutoSize = true, Margin = new Padding(0, 4, 0, 0) };
@@ -656,7 +681,7 @@ namespace ArenaBridge
                     ? "Арена найдёт программы и проекты на дисках. Для работы с проектом подтвердите папку."
                     : workPath.Length != 0 && !Directory.Exists(workPath)
                         ? "Выбранная папка недоступна. Укажите другую или проверьте диск."
-                        : "Арена может читать и записывать файлы в выбранной папке и её подпапках.";
+                        : "Arena сможет читать и изменять файлы в этой папке и её подпапках.";
             };
             computerScope.CheckedChanged += (sender, args) => {
                 wholeComputer = computerScope.Checked;
@@ -714,7 +739,7 @@ namespace ArenaBridge
         private void RenderUnreal()
         {
             heading.Text = "Проект Unreal Engine";
-            setupTitle.Text = "Проект и движок";
+            setupTitle.Text = "1. Выберите проект и движок";
             description.Text = scanning ? "Ищу установленные движки и проекты…" : "Выберите проект для отдельного сеанса MCP.";
             var project = Theme.Selection("Проект Unreal Engine");
             var projects = found == null ? new List<string>() : found.Projects.ToList();
@@ -755,7 +780,7 @@ namespace ArenaBridge
         private void RenderBlender()
         {
             heading.Text = "Сцена Blender";
-            setupTitle.Text = "Сцена и Blender";
+            setupTitle.Text = "1. Выберите сцену и Blender";
             description.Text = scanning ? "Ищу установленный Blender…" : "Запрос на рендер кадра подтверждается на этом ПК.";
             var executable = Field("Путь к Blender"); executable.Text = blenderExe;
             var scene = Field("Сцена Blender"); scene.Text = blendPath;
@@ -822,12 +847,15 @@ namespace ArenaBridge
             stop.Visible = worker != null;
             bool showDetails = connected || awaitingClient;
             copyBoth.Enabled = copyPrompt.Enabled = showDetails;
+            sessionTitle.Text = showDetails ? "3. Подключите Arena" : "2. Запустите сеанс";
             connectionDetails.Visible = showDetails;
             connectionHint.Visible = !showDetails;
             pasteHint.Text = "Включите режим агента в Арене. Вставьте URL и токен прямо в чат и отправьте сообщение.";
             UpdateStartupHint();
             sessionLayout.RowStyles[1].Height = mode == "pc" && wholeComputer ? CompactSetupHeight : SetupHeight;
             sessionLayout.RowStyles[2].Height = showDetails ? ConnectionActiveHeight : busy ? ConnectionStartingHeight : ConnectionIdleHeight;
+            sessionLayout.Height = (int)Math.Ceiling(sessionLayout.RowStyles.Cast<RowStyle>()
+                .Where(row => row.SizeType == SizeType.Absolute).Sum(row => row.Height));
         }
 
         private void OpenJournal()
@@ -1382,7 +1410,8 @@ namespace ArenaBridge
             sessionUrl = sessionToken = "";
             urlValue.Text = "";
             editorStatus.Text = "";
-            SetStatus(message == "Ошибка сеанса" || message == "Нет соединения" ? message : "Неактивно", Theme.Error);
+            bool failed = message == "Ошибка сеанса" || message == "Нет соединения";
+            SetStatus(failed ? message : "Неактивно", failed ? Theme.Error : Theme.Muted);
             RefreshControls();
         }
 
@@ -1421,27 +1450,39 @@ namespace ArenaBridge
         private Control CreateOfferBanner()
         {
             const string promoCode = "TEMNO50";
-            var banner = new TableLayoutPanel { Name = "vpnOffer", ColumnCount = 3, Dock = DockStyle.Fill,
-                AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Theme.Surface,
-                Padding = new Padding(12, 6, 8, 6), Margin = new Padding(0, 6, 0, 8) };
+            var banner = new TableLayoutPanel { Name = "vpnOffer", ColumnCount = 4, Dock = DockStyle.Fill,
+                AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Color.FromArgb(49, 38, 63),
+                Padding = new Padding(16, 8, 10, 8), Margin = new Padding(0, 6, 0, 8) };
+            banner.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            var savings = new Label { Text = "−50%", AutoSize = true, Font = Theme.Font(16),
+                ForeColor = Color.FromArgb(245, 224, 255), BackColor = Color.FromArgb(83, 54, 100),
+                Padding = new Padding(8, 6, 8, 6), Margin = new Padding(0, 0, 12, 0), Anchor = AnchorStyles.Left };
+            banner.Controls.Add(savings, 0, 0);
             banner.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             banner.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             banner.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            var offer = Theme.Label("TEMNO VPN · 7 дней бесплатно\r\nБыстрый VPN · 50% скидка на подписку");
-            offer.Anchor = AnchorStyles.Left;
-            banner.Controls.Add(offer, 0, 0);
-            var copy = Theme.Button(promoCode);
+            var copyColor = Color.FromArgb(232, 204, 255);
+            var offer = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown,
+                WrapContents = false, Margin = Padding.Empty, Anchor = AnchorStyles.Left };
+            offer.Controls.Add(Theme.Label("TEMNO VPN  ·  Для пользователей Arena Bridge", 9, copyColor));
+            offer.Controls.Add(Theme.Label("7 дней VPN в подарок", 14));
+            offer.Controls.Add(Theme.Label("Затем 85 ₽/мес. по промокоду", 10, copyColor));
+            banner.Controls.Add(offer, 1, 0);
+            var copy = Theme.Button("Промокод  " + promoCode);
+            copy.ForeColor = copyColor;
+            copy.BackColor = Color.FromArgb(68, 51, 84);
             copy.AccessibleName = "Скопировать промокод " + promoCode;
             copy.Anchor = AnchorStyles.Right;
             copy.Click += (sender, args) => {
-                try { Clipboard.SetText(promoCode); copy.Text = "Скопировано"; }
+                try { Clipboard.SetText(promoCode); copy.Text = "✓  " + promoCode; }
                 catch (System.Runtime.InteropServices.ExternalException) { AddFeedback("Не удалось скопировать промокод.", true); }
             };
-            banner.Controls.Add(copy, 1, 0);
-            var trial = Theme.Button("Попробовать бесплатно");
+            banner.Controls.Add(copy, 2, 0);
+            var trial = Theme.Button("К VPN ↗");
+            trial.ForeColor = copyColor;
             trial.Anchor = AnchorStyles.Right;
             trial.Click += (sender, args) => OpenWebPage("https://temnovpn.online/trial");
-            banner.Controls.Add(trial, 2, 0);
+            banner.Controls.Add(trial, 3, 0);
             return banner;
         }
 
@@ -1465,30 +1506,39 @@ namespace ArenaBridge
 
         private void ShowVoiceSetup()
         {
-            using (var dialog = new Form { Text = "Голосовой ввод", FormBorderStyle = FormBorderStyle.FixedDialog,
-                StartPosition = FormStartPosition.CenterParent, ShowInTaskbar = false, MinimizeBox = false,
-                MaximizeBox = false, ClientSize = new Size(460, 335), AutoScaleMode = AutoScaleMode.Dpi,
-                BackColor = Theme.Bg, ForeColor = Theme.Text, Font = Theme.Font() })
+            using (var dialog = new Form { Text = "Голосовой ввод", StartPosition = FormStartPosition.CenterParent,
+                ShowInTaskbar = false, MinimizeBox = false, ClientSize = new Size(495, 360), MinimumSize = new Size(345, 225),
+                AutoScaleMode = AutoScaleMode.Dpi, BackColor = Theme.Bg, ForeColor = Theme.Text, Font = Theme.Font() })
             {
-                var panel = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18),
-                    FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
-                string[] instructions = {
-                    "Handy — голосовой ввод для браузера, редакторов и чатов. Поставьте курсор в поле и говорите: Handy превратит речь в текст и вставит его за вас. Распознавание работает на вашем компьютере.",
-                    "1. Установите и откройте Handy. Разрешите доступ к микрофону и скачайте многоязычную модель Whisper в Handy.",
-                    "2. В настройках Handy выберите горячую клавишу и режим записи. Можно удерживать клавишу или нажимать её для запуска и остановки.",
-                    "3. Поставьте курсор в поле и начните говорить. Индикатор покажет, что идёт запись. После её остановки дождитесь текста в поле. Сообщение отправьте сами."
+                dialog.HandleCreated += (sender, args) => Theme.ApplyWindowChrome(dialog);
+                var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, TabStop = true, AccessibleName = "Инструкция по диктовке" };
+                var body = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    ColumnCount = 1, Padding = new Padding(18, 14, 18, 4), Margin = Padding.Empty };
+                body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+                Action<string, float, Color> line = (value, size, color) => {
+                    var label = Theme.Label(value, size, color);
+                    label.Dock = DockStyle.Fill;
+                    label.Margin = new Padding(0, 0, 0, 6);
+                    body.Controls.Add(label);
                 };
-                foreach (string instruction in instructions)
-                    panel.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(415, 0), Text = instruction,
-                        ForeColor = Theme.Text, Margin = new Padding(3, 0, 3, 10) });
-                var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+                line("Диктовка в любом текстовом поле", 16, Theme.Text);
+                line("Handy распознаёт речь на вашем компьютере и вставляет текст туда, где стоит курсор.", 11, Theme.Muted);
+                line("1. Установите Handy", 12, Theme.Text);
+                line("Разрешите доступ к микрофону и скачайте в Handy многоязычную модель Whisper.", 11, Theme.Muted);
+                line("2. Выберите клавишу записи", 12, Theme.Text);
+                line("В настройках Handy выберите удержание клавиши или два нажатия для начала и конца записи.", 11, Theme.Muted);
+                line("3. Поставьте курсор и говорите", 12, Theme.Text);
+                line("Индикатор покажет запись. Остановите её, дождитесь текста в поле и проверьте его перед отправкой.", 11, Theme.Muted);
+                scroll.Controls.Add(body);
+                var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(18, 8, 8, 10),
+                    BackColor = Theme.Surface, WrapContents = true };
                 var launch = Theme.Button("Открыть Handy");
                 launch.Click += (sender, args) => OpenHandy(dialog);
-                var download = Theme.Button("Скачать Handy");
+                var download = Theme.Button("Скачать Handy", true);
                 download.Click += (sender, args) => OpenWebPage("https://github.com/cjpais/Handy/releases/latest");
-                actions.Controls.AddRange(new Control[] { launch, download });
-                panel.Controls.Add(actions);
-                dialog.Controls.Add(panel);
+                actions.Controls.AddRange(new Control[] { download, launch });
+                dialog.Controls.Add(scroll);
+                dialog.Controls.Add(actions);
                 dialog.ShowDialog(this);
             }
         }
