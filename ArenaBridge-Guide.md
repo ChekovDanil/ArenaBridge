@@ -1,19 +1,29 @@
-# Arena Bridge · Начало работы
+# Установка и первый сеанс в Arena Bridge
 
-[Скачать для Windows x64](https://github.com/ChekovDanil/ArenaBridge/releases/download/windows-v1.9.17/Arena-Bridge-1.9.17-Setup-x64.msi) · [Скачать для Mac с чипом Apple](https://github.com/ChekovDanil/ArenaBridge/releases/download/macos-v0.1.1/Arena-Bridge-0.1.1-macOS-arm64.zip) · [Скачать для Mac с Intel](https://github.com/ChekovDanil/ArenaBridge/releases/download/macos-v0.1.1/Arena-Bridge-0.1.1-macOS-x86_64.zip)
+## Скачать Arena Bridge
 
-## Первый сеанс
+| Система | Установщик |
+| --- | --- |
+| Windows x64 | [Скачать 1.9.18 · MSI](https://github.com/ChekovDanil/ArenaBridge/releases/download/windows-v1.9.18/Arena-Bridge-1.9.18-Setup-x64.msi) |
+| macOS 15+ · Apple Silicon | [Скачать 0.1.2 · ZIP](https://github.com/ChekovDanil/ArenaBridge/releases/download/macos-v0.1.2/Arena-Bridge-0.1.2-macOS-arm64.zip) |
+| macOS 15+ · Intel | [Скачать 0.1.2 · ZIP](https://github.com/ChekovDanil/ArenaBridge/releases/download/macos-v0.1.2/Arena-Bridge-0.1.2-macOS-x86_64.zip) |
 
-1. **Скачайте и откройте Arena Bridge.**
-2. **Выберите папку проекта.** На Windows откройте «Компьютер» → «Рабочая папка» → «Выбрать папку». На Mac нажмите «Выбрать…». Для поиска проекта по дискам в Windows есть режим «Весь компьютер».
-3. **Запустите сеанс.** Когда появятся MCP URL и токен, нажмите **«Копировать данные»**. Оставьте приложение открытым.
-4. **Откройте чат Arena в режиме агента.** Подключите мост в клиенте с поддержкой внешнего MCP. Если в вашем рабочем чате уже доступен коннектор Arena Bridge, передайте ему данные текущего сеанса и отправьте задание «Покажи файлы в выбранной папке». Сверьте имена файлов с тем, что видите на компьютере. [Открыть Arena](https://arena.ai/agent)
+Обе версии доступны как предварительные выпуски. [Все выпуски](https://github.com/ChekovDanil/ArenaBridge/releases)
+
+## Короткий гайд
+
+1. **Установка.** Скачайте и откройте Arena Bridge. На Windows запустите MSI. На Mac распакуйте ZIP и укажите пути к Python 3 и cloudflared в настройках.
+2. **Выбор папки.** Укажите папку проекта. На Windows есть режим **«Весь компьютер»** для поиска проектов по дискам.
+3. **Запуск сеанса.** Нажмите **«Запустить сеанс»**. Когда появятся MCP URL и токен, нажмите **«Копировать данные»**. Оставьте Arena Bridge открытым.
+4. **Первая задача.** Откройте чат Arena в режиме агента. Если в чате уже доступен коннектор Arena Bridge, вставьте туда данные текущего сеанса и отправьте сообщение. Первым заданием отправьте «Покажи список файлов в выбранной папке». [Открыть Arena](https://arena.ai/agent)
+
+## Подробная инструкция
 
 **Первый запуск на Mac.** Распакуйте приложение. В его настройках укажите установленные Python 3 и cloudflared. Тип чипа можно посмотреть в меню Apple → «Об этом Mac».
 
 ### Куда нажать на Windows
 
-Снимки сделаны в Windows-версии 1.9.18 для проверки дизайна. В выпуске 1.9.17 названия основных кнопок те же.
+Снимки сделаны в версии Windows 1.9.18.
 
 **Выберите папку.** Для первой проверки подойдёт пустая папка с одним файлом, имя которого вы знаете.
 
