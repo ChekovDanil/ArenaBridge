@@ -39,8 +39,15 @@ jobs:
           xcrun --sdk macosx --show-sdk-version
           swift --version
           python3 --version
-      - name: Test session state
+      - name: Test session state and window layouts
+        env:
+          ARENA_UI_PREVIEWS: ${{ runner.temp }}/arena-previews
         run: swift test --package-path macos
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Window-previews-${{ matrix.arch }}
+          path: ${{ runner.temp }}/arena-previews/*.png
+          if-no-files-found: error
       - name: Build .app and ZIP
         run: bash macos/build-app.sh "$RUNNER_TEMP/arena-dist"
       - name: Smoke test SwiftUI window and bundled bridge
