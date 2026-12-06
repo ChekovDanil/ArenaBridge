@@ -7,8 +7,8 @@ import XCTest
 final class LayoutTests: XCTestCase {
     func testMainSettingsAndDictationWindows() throws {
         _ = NSApplication.shared
-        try inspect(ConnectionView(session: SessionModel()), "main", 640, 480)
-        try inspect(ConnectionView(session: SessionModel()), "main-small", 540, 420)
+        try inspect(ConnectionView(session: SessionModel(), version: "0.1.2"), "main", 640, 480)
+        try inspect(ConnectionView(session: SessionModel(), version: "0.1.2"), "main-small", 540, 420)
         try inspect(ComponentsView(), "settings", 520, 220)
         try inspect(VoiceSetupView(), "voice", 495, 360)
         try inspect(VoiceSetupView(), "voice-small", 350, 230, checkScroll: true)
@@ -21,7 +21,7 @@ final class LayoutTests: XCTestCase {
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let view = NSHostingView(rootView: root)
+        let view = NSHostingView(rootView: root.background(Color(nsColor: .windowBackgroundColor)))
         window.contentView = view
         window.setContentSize(bounds.size)
         window.orderFrontRegardless()
@@ -32,9 +32,11 @@ final class LayoutTests: XCTestCase {
             let scroll = try XCTUnwrap(firstScrollView(in: view))
             let document = try XCTUnwrap(scroll.documentView)
             XCTAssertGreaterThan(document.bounds.height, scroll.contentView.bounds.height)
-            scroll.contentView.scroll(to: NSPoint(x: 0, y: document.bounds.height))
+            let bottom = document.bounds.maxY - scroll.contentView.bounds.height
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: bottom))
             scroll.reflectScrolledClipView(scroll.contentView)
-            XCTAssertGreaterThan(scroll.contentView.bounds.minY, 0)
+            XCTAssertEqual(scroll.contentView.bounds.maxY, document.bounds.maxY, accuracy: 1)
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
         }
         guard let directory = ProcessInfo.processInfo.environment["ARENA_UI_PREVIEWS"] else { return }
         let destination = URL(fileURLWithPath: directory, isDirectory: true)
