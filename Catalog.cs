@@ -998,7 +998,7 @@ namespace ArenaBridge
 
         private static bool HasArenaConnector(CatalogEntry item)
         {
-            return item?.Name == "github/github-mcp-server" || item?.Name == "supabase/mcp";
+            return item?.Name == "github/github/github-mcp-server" || item?.Name == "supabase/mcp";
         }
 
         private void UseSelected(bool checkUrl = false)
