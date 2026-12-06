@@ -1010,35 +1010,29 @@ namespace ArenaBridge
         {
             using (var dialog = new Form { Text = item.Title + " · Как подключить", StartPosition = FormStartPosition.CenterParent,
                 FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
-                ClientSize = new Size(666, 252), BackColor = Theme.Surface, ForeColor = Theme.Text, Font = Font, AutoScaleMode = AutoScaleMode.Dpi })
+                ClientSize = new Size(630, 225), BackColor = Theme.Surface, ForeColor = Theme.Text, Font = Font, AutoScaleMode = AutoScaleMode.Dpi })
             {
                 dialog.HandleCreated += (sender, args) => Theme.ApplyWindowChrome(dialog);
-                var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18), ColumnCount = 1, RowCount = 6,
+                var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18), ColumnCount = 1, RowCount = 5,
                     BackColor = Theme.Surface };
-                foreach (int height in new[] { 28, 29, 40, 40, 29, 40 }) panel.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
+                foreach (int height in new[] { 28, 33, 42, 38, 40 }) panel.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
                 panel.Controls.Add(Theme.Label(item.SetupRequirements, color: Theme.Muted), 0, 0);
                 panel.Controls.Add(Theme.Label("Добавьте сервер в Codex. При первом запуске Codex скачает пакет через npm."), 0, 1);
-                var command = Input("Команда для Codex");
-                command.ReadOnly = true;
-                command.Text = "codex mcp add " + item.CodexName + " " + item.CodexSetup;
-                var surface = Theme.InputSurface(command);
-                surface.Dock = DockStyle.Fill;
-                surface.Margin = new Padding(0, 0, 0, 7);
-                panel.Controls.Add(surface, 0, 2);
+                string command = "codex mcp add " + item.CodexName + " " + item.CodexSetup;
                 var copy = Theme.Button("Копировать команду Codex");
                 copy.Anchor = AnchorStyles.Left;
                 copy.Click += (sender, args) => {
-                    try { Clipboard.SetText(command.Text); copy.Text = "Команда скопирована"; log?.Invoke("Каталог MCP · скопирована команда настройки."); }
+                    try { Clipboard.SetText(command); copy.Text = "Команда скопирована"; log?.Invoke("Каталог MCP · скопирована команда настройки."); }
                     catch (ExternalException) { copy.Text = "Повторить копирование"; }
                 };
                 var add = Theme.Button("Добавить в Codex", true);
                 var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, WrapContents = false };
                 actions.Controls.AddRange(new Control[] { add, copy });
-                panel.Controls.Add(actions, 0, 3);
+                panel.Controls.Add(actions, 0, 2);
                 var instruction = Theme.Label("Для веб-клиента нужен доступный ему HTTPS MCP URL.", color: Theme.Muted);
                 instruction.AutoSize = false;
                 instruction.Dock = DockStyle.Fill;
-                panel.Controls.Add(instruction, 0, 4);
+                panel.Controls.Add(instruction, 0, 3);
                 add.Click += async (sender, args) => {
                     add.Enabled = false;
                     instruction.Text = "Проверяем настройки Codex…";
@@ -1050,7 +1044,7 @@ namespace ArenaBridge
                 var docs = Theme.Button("Инструкция разработчика ↗");
                 docs.Anchor = AnchorStyles.Left;
                 docs.Click += (sender, args) => OpenSource();
-                panel.Controls.Add(docs, 0, 5);
+                panel.Controls.Add(docs, 0, 4);
                 dialog.Controls.Add(panel);
                 dialog.ShowDialog(this);
             }
