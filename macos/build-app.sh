@@ -19,7 +19,7 @@ swift build --package-path "$project" -c release
 bin="$(swift build --package-path "$project" -c release --show-bin-path)"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 install -m 755 "$bin/ArenaBridge" "$app/Contents/MacOS/ArenaBridge"
-install -m 644 "$bridge/bridge.py" "$bridge/project_tools.py" "$bridge/quick-tunnel.yml" "$app/Contents/Resources/"
+install -m 644 "$bridge/bridge.py" "$bridge/project_tools.py" "$bridge/browser_mcp.py" "$bridge/context7_mcp.py" "$bridge/quick-tunnel.yml" "$app/Contents/Resources/"
 
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

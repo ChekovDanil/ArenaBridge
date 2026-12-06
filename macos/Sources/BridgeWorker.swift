@@ -9,6 +9,7 @@ struct WorkspaceConfiguration: Encodable {
     let local: Bool
     let allow_write: Bool
     let allow_execution: Bool
+    let enabled_mcp: [String]
     let mode = "pc"
     let pc_scope = "workspace"
 }
@@ -54,7 +55,7 @@ final class PythonWorker: WorkerSession {
     var isRunning: Bool { process.isRunning }
 
     init(python: URL, cloudflared: URL, workspace: URL, resources: URL,
-         allowWrite: Bool = true, allowExecution: Bool = true,
+         allowWrite: Bool = true, allowExecution: Bool = true, enabledMCP: [String] = [],
          observe: (@Sendable (WorkerEvent) -> Void)? = nil) throws {
         let files = FileManager.default
         let script = resources.appendingPathComponent("bridge.py")
@@ -68,7 +69,7 @@ final class PythonWorker: WorkerSession {
         let config = WorkspaceConfiguration(path: workspace.path, cloudflared: cloudflared.path,
             tunnel_config: tunnel.path, renders: renders.path,
             version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0",
-            local: false, allow_write: allowWrite, allow_execution: allowExecution)
+            local: false, allow_write: allowWrite, allow_execution: allowExecution, enabled_mcp: enabledMCP)
         var line = try JSONEncoder().encode(config)
         line.append(10)
 

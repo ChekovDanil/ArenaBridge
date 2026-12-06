@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -19,92 +19,11 @@ namespace ArenaBridge
     internal sealed class CatalogEntry
     {
         internal string Name, Title, Description, Version, Documentation, Repository, Mode, PackageTypes, Steps;
-        internal string CodexSetup, CodexName, SetupRequirements;
         internal string[] Endpoints = new string[0];
         internal bool Saved;
         internal int Stars;
         internal string Category, Connection;
         public override string ToString() { return Title; }
-    }
-
-    internal static class CodexRegistration
-    {
-        internal static string Add(string name, string command)
-        {
-            try
-            {
-                string executable = FindOnPath("codex.exe") ?? FindOnPath("codex.cmd") ?? FindPackagedCli();
-                if (executable == null) return "Codex CLI не найден. Установите Codex CLI, затем повторите.";
-                if (FindOnPath("npx.cmd") == null && FindOnPath("npx.exe") == null)
-                    return "npm не найден. Установите Node.js с npm, затем перезапустите Arena Bridge.";
-
-                var servers = Discovery.Json.Deserialize<Dictionary<string, object>[]>(Run(executable, "mcp list --json"));
-                if (servers == null) return "Не удалось прочитать список серверов Codex.";
-                if (servers.Any(server => server.ContainsKey("name") && Equals(server["name"], name)))
-                    return "В Codex уже есть запись «" + name + "». Проверьте её в настройках MCP.";
-
-                Run(executable, "mcp add " + name + " " + command);
-                return "Сервер добавлен. Перезапустите Codex и откройте новый сеанс.";
-            }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is TimeoutException ||
-                ex is ArgumentException || ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception)
-            {
-                return "Codex не сохранил настройку. Попробуйте выполнить команду в терминале.";
-            }
-        }
-
-        private static string FindOnPath(string name)
-        {
-            foreach (string entry in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
-            {
-                string directory = entry.Trim().Trim('"');
-                if (directory.Length < 3 || directory[1] != ':' || directory[2] != '\\') continue;
-                string path = Path.Combine(directory, name);
-                if (File.Exists(path)) return path;
-            }
-            return null;
-        }
-
-        private static string FindPackagedCli()
-        {
-            string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps");
-            try
-            {
-                return Directory.EnumerateDirectories(root, "OpenAI.Codex_*__2p2nqsd0c76g0")
-                    .Select(path => new {
-                        Path = Path.Combine(path, "app", "resources", "codex.exe"),
-                        Version = Version.TryParse(Path.GetFileName(path).Split('_')[1], out var version) ? version : new Version()
-                    })
-                    .OrderByDescending(entry => entry.Version)
-                    .Select(entry => entry.Path).FirstOrDefault(File.Exists);
-            }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { return null; }
-        }
-
-        private static string Run(string executable, string arguments)
-        {
-            bool shim = executable.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase);
-            var info = new ProcessStartInfo {
-                FileName = shim ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : executable,
-                Arguments = shim ? "/d /v:off /s /c \"\"%ARENA_BRIDGE_CODEX_CLI%\" " + arguments + "\"" : arguments,
-                WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
-            };
-            if (shim) info.EnvironmentVariables["ARENA_BRIDGE_CODEX_CLI"] = executable;
-            using (var process = Process.Start(info))
-            {
-                var output = process.StandardOutput.ReadToEndAsync();
-                var error = process.StandardError.ReadToEndAsync();
-                if (!process.WaitForExit(15000))
-                {
-                    if (!process.HasExited) process.Kill();
-                    throw new TimeoutException();
-                }
-                if (process.ExitCode != 0 || !Task.WaitAll(new Task[] { output, error }, 1000))
-                    throw new InvalidOperationException("Codex MCP command failed.");
-                return output.Result;
-            }
-        }
     }
 
     internal sealed class CatalogPage
@@ -156,12 +75,8 @@ namespace ArenaBridge
 
         // Prioritized by work scenario, with GitHub stars from the 20 Nov 2026 snapshot.
         internal static readonly CatalogEntry[] Popular = {
-            Featured("microsoft/playwright-mcp", "Playwright", 39921, "Браузер и тесты", "Проверка веб-интерфейсов в браузере.",
-                steps: "Запускается на компьютере через MCP-клиент с поддержкой stdio. Прямое подключение к Arena не подтверждено.",
-                codexName: "playwright", codexSetup: "-- cmd /d /c npx -y @playwright/mcp@latest", requirements: "Для запуска нужны Node.js 20 или новее и npm."),
-            Featured("ChromeDevTools/chrome-devtools-mcp", "Chrome DevTools", 58439, "Браузер и тесты", "Консоль, сетевые запросы и производительность страницы.",
-                steps: "Запускается на компьютере через MCP-клиент с поддержкой stdio. Прямое подключение к Arena не подтверждено.",
-                codexName: "chrome-devtools", codexSetup: "-- cmd /d /c npx -y chrome-devtools-mcp@latest", requirements: "Для запуска нужны Node.js LTS с npm и актуальный Chrome."),
+            Featured("microsoft/playwright-mcp", "Playwright", 39921, "Браузер и тесты", "Открывает сайты, читает страницы и работает с формами в отдельном Chrome."),
+            Featured("ChromeDevTools/chrome-devtools-mcp", "Chrome DevTools", 58439, "Браузер и тесты", "Открывает и исследует страницы в отдельном Chrome."),
             Featured("upstash/context7", "Context7", 65156, "Код и документация", "Документация библиотек и примеры кода.", "https://mcp.context7.com/mcp"),
             Featured("github/github-mcp-server", "GitHub", 34608, "Код и документация", "Репозитории, задачи и пул-реквесты GitHub.", "https://api.githubcopilot.com/mcp/", "Нужен вход"),
             Featured("DeusData/codebase-memory-mcp", "Codebase Memory", 48905, "Код и документация", "Поиск по структуре проекта и связям в коде."),
@@ -215,21 +130,27 @@ namespace ArenaBridge
         {
             return SessionEntries(stateDirectory).Select(entry => new {
                 id = SessionId(entry), name = entry.Title, description = entry.Description,
-                kind = entry.Mode != null ? "bridge_adapter" : entry.Endpoints.Length != 0 ? "remote_https" : "publisher_setup",
+                kind = LocalTool(entry) != null ? "session_tool" : entry.Mode != null ? "bridge_adapter" :
+                    entry.Endpoints.Length != 0 ? "remote_https" : "publisher_setup",
                 urls = entry.Saved ? new string[0] : entry.Endpoints, documentation = entry.Documentation,
                 authentication_required = entry.Connection == "Нужен вход"
             }).ToArray();
         }
 
+        internal static string LocalTool(CatalogEntry entry)
+        {
+            if (entry?.Name == "github/microsoft/playwright-mcp") return "playwright";
+            if (entry?.Name == "github/ChromeDevTools/chrome-devtools-mcp") return "devtools";
+            if (entry?.Name == "github/upstash/context7") return "context7";
+            return null;
+        }
+
         private static CatalogEntry Featured(string repo, string title, int stars, string category, string description,
-            string url = null, string connection = null, string steps = null, string codexSetup = null, string requirements = null, string codexName = null)
+            string url = null, string connection = null, string steps = null)
         {
             var entry = Service("github/" + repo, title, category, description, "https://github.com/" + repo,
-                url, connection ?? (url == null && codexSetup != null ? "Локальный MCP" : url == null ? "Локальная установка" : null), steps);
+                url, connection ?? (url == null ? "Локальная установка" : null), steps);
             entry.Stars = stars;
-            entry.CodexSetup = codexSetup;
-            entry.CodexName = codexName;
-            entry.SetupRequirements = requirements;
             return entry;
         }
         private static CatalogEntry Service(string name, string title, string category, string description, string docs,
@@ -681,7 +602,10 @@ namespace ArenaBridge
         private bool canFetch, failed, started;
         internal event Action<string> AdapterSelected;
         internal event Action SavedChanged;
+        internal Func<string, bool> IsSessionToolEnabled;
+        internal Action<string> ToggleSessionTool;
         internal void ShowNotice(string message) { notice.Text = message; }
+        internal void RefreshEntry() { ShowEntry(); }
 
         internal CatalogView(string stateDirectory, Func<string, string, CancellationToken, Task<CatalogPage>> searchRegistry = null,
             Action<string> log = null)
@@ -898,23 +822,31 @@ namespace ArenaBridge
             addresses.Items.Clear();
             bool hasAddresses = item != null && item.Endpoints.Length != 0;
             bool inArena = HasArenaConnector(item);
-            addresses.Visible = hasAddresses && !inArena;
-            addressesRow.Height = hasAddresses && !inArena ? 40 : 0;
-            select.Visible = item != null && (inArena || item.Mode != null || hasAddresses || item.CodexSetup != null);
+            string localTool = Catalog.LocalTool(item);
+            bool enabled = localTool != null && IsSessionToolEnabled?.Invoke(localTool) == true;
+            addresses.Visible = hasAddresses && !inArena && localTool == null;
+            addressesRow.Height = addresses.Visible ? 40 : 0;
+            select.Visible = item != null && (inArena || localTool != null || item.Mode != null || hasAddresses);
             checkDirect.Visible = inArena && hasAddresses;
             source.Visible = item?.Documentation != null;
             forget.Visible = item?.Saved == true;
             if (item == null) { details.Text = ""; meta.Text = ""; return; }
-            string steps = inArena
+            string steps = localTool != null
+                ? (enabled ? "Включено для сеанса Arena Bridge. " : "") + (localTool == "context7"
+                    ? "Мост получает публичную документацию по запросу. Можно пользоваться без входа."
+                    : "При первой задаче мост запустит MCP в фоне. Нужны Node.js с npm и Chrome.")
+                : inArena
                 ? "Откройте Agent Mode, выберите " + item.Title + " под полем сообщения и войдите в сервис."
                 : item.Steps ?? (item.Connection == "Нужен вход"
                 ? "Откройте инструкцию и войдите в сервис через поддерживаемый MCP-клиент. Для проверки с токеном используйте токен этого сервиса."
                 : hasAddresses
                 ? "Нажмите «Подключить…», проверьте ответ MCP и добавьте URL в клиент с поддержкой внешних MCP."
                 : "Откройте «Инструкция». Если сервер запускается локально, подключите его в клиенте с поддержкой stdio. Для Арены нужен доступный ей HTTPS MCP URL.");
-            meta.Text = (inArena ? "Коннектор Arena" : Kind(item)) + (String.IsNullOrEmpty(item.Version) ? "" : "  ·  " + item.Version);
+            meta.Text = (localTool != null ? "Работает через Arena Bridge" : inArena ? "Коннектор Arena" : Kind(item)) +
+                (String.IsNullOrEmpty(item.Version) ? "" : "  ·  " + item.Version);
             details.Text = item.Description + "\r\n" + steps;
-            select.Text = inArena ? "Открыть в Arena ↗" : item.Mode != null ? "Выбрать адаптер" :
+            select.Text = localTool != null ? (enabled ? "Выключить" : "Включить") :
+                inArena ? "Открыть в Arena ↗" : item.Mode != null ? "Выбрать адаптер" :
                 hasAddresses ? "Подключить…" : "Как подключить";
             if (hasAddresses) { addresses.Items.AddRange(item.Endpoints); addresses.SelectedIndex = 0; }
         }
@@ -1005,6 +937,12 @@ namespace ArenaBridge
         {
             CatalogEntry item = Current;
             if (item == null) return;
+            string localTool = Catalog.LocalTool(item);
+            if (localTool != null)
+            {
+                ToggleSessionTool?.Invoke(localTool);
+                return;
+            }
             log?.Invoke("Каталог MCP · открыта настройка карточки " + item.Title + ".");
             if (item.Mode != null) { AdapterSelected?.Invoke(item.Mode); return; }
             if (!checkUrl && HasArenaConnector(item))
@@ -1013,56 +951,8 @@ namespace ArenaBridge
                 return;
             }
             string url = addresses.SelectedItem as string;
-            if (url == null)
-            {
-                if (item.CodexSetup != null) OpenLocalSetup(item);
-                return;
-            }
+            if (url == null) return;
             using (var connection = new RemoteWindow(item.Title, url, log)) connection.ShowDialog(this);
-        }
-
-        private void OpenLocalSetup(CatalogEntry item)
-        {
-            using (var dialog = new Form { Text = item.Title + " · Как подключить", StartPosition = FormStartPosition.CenterParent,
-                FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
-                ClientSize = new Size(630, 225), BackColor = Theme.Surface, ForeColor = Theme.Text, Font = Font, AutoScaleMode = AutoScaleMode.Dpi })
-            {
-                dialog.HandleCreated += (sender, args) => Theme.ApplyWindowChrome(dialog);
-                var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18), ColumnCount = 1, RowCount = 5,
-                    BackColor = Theme.Surface };
-                foreach (int height in new[] { 28, 33, 42, 38, 40 }) panel.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
-                panel.Controls.Add(Theme.Label("Локальная настройка · " + item.Title, Theme.SectionSize), 0, 0);
-                panel.Controls.Add(Theme.Label(item.SetupRequirements), 0, 1);
-                string command = "codex mcp add " + item.CodexName + " " + item.CodexSetup;
-                var copy = Theme.Button("Копировать команду Codex");
-                copy.Anchor = AnchorStyles.Left;
-                copy.Click += (sender, args) => {
-                    try { Clipboard.SetText(command); copy.Text = "Команда скопирована"; log?.Invoke("Каталог MCP · скопирована команда настройки."); }
-                    catch (ExternalException) { copy.Text = "Повторить копирование"; }
-                };
-                var add = Theme.Button("Добавить в Codex");
-                var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, WrapContents = false };
-                actions.Controls.AddRange(new Control[] { add, copy });
-                panel.Controls.Add(actions, 0, 2);
-                var instruction = Theme.Label("Для веб-клиента нужен доступный ему HTTPS MCP URL.", color: Theme.Muted);
-                instruction.AutoSize = false;
-                instruction.Dock = DockStyle.Fill;
-                panel.Controls.Add(instruction, 0, 3);
-                add.Click += async (sender, args) => {
-                    add.Enabled = false;
-                    instruction.Text = "Проверяем настройки Codex…";
-                    string result = await Task.Run(() => CodexRegistration.Add(item.CodexName, item.CodexSetup));
-                    if (dialog.IsDisposed) return;
-                    instruction.Text = result;
-                    add.Enabled = true;
-                };
-                var docs = Theme.Button("Инструкция разработчика ↗", true);
-                docs.Anchor = AnchorStyles.Left;
-                docs.Click += (sender, args) => OpenSource();
-                panel.Controls.Add(docs, 0, 4);
-                dialog.Controls.Add(panel);
-                dialog.ShowDialog(this);
-            }
         }
 
         private void OpenSource()

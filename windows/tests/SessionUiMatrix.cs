@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -24,6 +24,7 @@ internal static class SessionUiMatrix
     private static void Stage(MainWindow window, string name)
     { Call(window, "SetStartupStage", Enum.Parse(typeof(MainWindow).GetNestedType("StartupStage", BindingFlags.NonPublic), name)); }
     private const string ApprovedPrompt = "Проверь, доступен ли в этом чате MCP-коннектор Arena Bridge. " +
+        "Если отдельного коннектора нет, обратись к MCP URL из сообщения через HTTPS с Authorization: Bearer и токеном сеанса. Выполни initialize, затем tools/list. Перед новой задачей запрашивай свежий список инструментов. " +
         "Если подключение работает, запроси список инструментов и кратко расскажи, какие действия доступны. " +
         "Если проверка не прошла, укажи, на каком этапе возникла проблема, и приведи сообщение об ошибке. " +
         "После проверки дождись моей задачи. " +
@@ -74,25 +75,6 @@ internal static class SessionUiMatrix
             All(window).OfType<Button>().Single(button => button.Text == "Голосовой ввод для Arena").PerformClick();
         }
         if (failure != null) throw new InvalidOperationException("Voice setup failed.", failure);
-    }
-
-    private static void CheckLocalHelp(Button action, string title)
-    {
-        bool verified = false;
-        using (var timer = new Timer { Interval = 60 })
-        {
-            timer.Tick += (sender, args) => {
-                var dialog = Application.OpenForms.Cast<Form>().FirstOrDefault(form => form.Text == title + " · Как подключить");
-                if (dialog == null) return;
-                timer.Stop();
-                var available = All(dialog).OfType<Button>().Where(button => button.Visible).Select(button => button.Text).ToArray();
-                verified = available.Contains("Добавить в Codex") && available.Contains("Копировать команду Codex");
-                dialog.Close();
-            };
-            timer.Start();
-            action.PerformClick();
-        }
-        Require(verified, title + " shows the one-click setup and its manual fallback");
     }
 
     [STAThread]
@@ -210,15 +192,18 @@ internal static class SessionUiMatrix
             window.ClientSize = new Size(872, 623);
             window.OpenCatalog(false);
             Require(Get<CatalogView>(window, "catalog").Visible, "catalog remains integrated");
-            var setupButton = All(window).OfType<Button>().Single(button => button.Text == "Как подключить");
-            Require(setupButton.Visible, "Playwright shows a setup action");
-            CheckLocalHelp(setupButton, "Playwright");
+            var setupButton = All(window).OfType<Button>().Single(button => button.Text == "Включить");
             var catalogList = All(window).OfType<CatalogList>().Single();
-            catalogList.SelectRow(1);
-            Require(catalogList.Current.Title == "Chrome DevTools" && setupButton.Visible, "Chrome DevTools shows a setup action");
-            CheckLocalHelp(setupButton, "Chrome DevTools");
-            catalogList.SelectRow(2);
-            Require(catalogList.Current.Title == "Context7" && setupButton.Text == "Подключить…", "remote MCP shows a different action");
+            for (int row = 0; row < 3; row++)
+            {
+                catalogList.SelectRow(row);
+                string title = catalogList.Current.Title;
+                Require(setupButton.Visible && setupButton.Text == "Включить", title + " shows Enable");
+                setupButton.PerformClick();
+                Require(setupButton.Text == "Выключить" && window.OwnedForms.Length == 0, title + " enables without a dialog");
+                setupButton.PerformClick();
+                Require(setupButton.Text == "Включить", title + " can be disabled again");
+            }
             foreach (string service in new[] { "GitHub", "Supabase" })
             {
                 int row = Array.FindIndex(catalogList.Entries.ToArray(), entry => entry.Title == service);

@@ -73,6 +73,17 @@ class Worker:
             self.process.wait(timeout=8)
 
 
+def wait_for_session_tools(worker, expected, *, enabled):
+    deadline = time.monotonic() + 4
+    while time.monotonic() < deadline:
+        _, response = worker.post("tools/list")
+        tools = {item["name"] for item in response["result"]["tools"]}
+        if (expected <= tools if enabled else not expected & tools):
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"Browser tools did not update: {tools}")
+
+
 def pc(stage, workspace):
     folder_name = "Survival RPG Anim Set"
     selected = workspace / folder_name
@@ -92,6 +103,20 @@ def pc(stage, workspace):
         assert worker.post()[1]["result"] == {}
         init = worker.post("initialize", {"protocolVersion": "2025-03-26"})[1]
         assert init["result"]["protocolVersion"] == "2025-03-26"
+        assert worker.call("playwright_snapshot")["isError"]
+        worker.send({"action": "enabled_mcp", "names": ["playwright", "devtools", "context7", "unknown"]})
+        wait_for_session_tools(worker, {"playwright_navigate", "devtools_snapshot", "context7_search"}, enabled=True)
+        assert worker.call("playwright_navigate", url="file:///C:/Windows")["isError"]
+        assert worker.call("playwright_run_code", code="console.log(1)")["isError"]
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            opening = pool.submit(worker.call, "playwright_navigate", url="https://example.com/")
+            request = worker.event("approval")
+            assert "https://example.com" in request["detail"]
+            worker.approve(request, False)
+            assert opening.result()["isError"]
+        worker.send({"action": "enabled_mcp", "names": []})
+        wait_for_session_tools(worker, {"playwright_navigate", "devtools_snapshot", "context7_search"}, enabled=False)
+        assert worker.token == previous_token and worker.call("context7_search", library="React", query="Hooks")["isError"]
         names = {item["name"] for item in worker.post("tools/list")[1]["result"]["tools"]}
         assert names == {
             "pc_status", "pc_list_workspace", "pc_read_file", "pc_create_folder", "pc_write_file",
