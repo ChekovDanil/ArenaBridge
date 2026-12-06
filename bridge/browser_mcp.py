@@ -157,11 +157,12 @@ class BrowserMcp:
             return False
 
     def devtools_page(self):
-        pages = self.messages(self.forward("list_pages", {}))
-        page = re.search(r"^\s*(\d+):\s+(\S+).*\[selected\]", pages, flags=re.MULTILINE)
-        if not page:
-            raise ToolError("Не удалось определить открытую вкладку Chrome.")
-        return int(page.group(1)), page.group(2)
+        reply = self.forward("list_pages", {})
+        pages = reply.get("structuredContent", {}).get("pages", [])
+        for page in pages:
+            if page.get("selected") is True:
+                return page["id"], page["url"]
+        raise ToolError("Не удалось определить открытую вкладку Chrome.")
 
     def run(self, action, args):
         if not self.lock.acquire(blocking=False):
