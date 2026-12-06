@@ -1,10 +1,14 @@
 # Arena Bridge — быстрый старт
 
+[Скачать для Windows](https://github.com/ChekovDanil/ArenaBridge/releases/tag/windows-v1.9.17) · [Скачать для macOS](https://github.com/ChekovDanil/ArenaBridge/releases/tag/macos-v0.1.1)
+
+
 | Шаг | Что сделать |
 | --- | --- |
-| **1. Откройте программу** | Скачайте и откройте Arena Bridge для [Windows](https://github.com/ChekovDanil/ArenaBridge/releases/tag/windows-v1.9.17) или [macOS](https://github.com/ChekovDanil/ArenaBridge/releases/tag/macos-v0.1.1). На Mac при первом запуске укажите в настройках пути к Python 3 и cloudflared. |
+| **1.** | Скачайте и откройте Arena Bridge. |
 | **2. Выберите, где работать** | Укажите папку с проектом. На Windows есть режим **Весь компьютер** для просмотра списка файлов и папок с вашим подтверждением. |
 | **3. Получите данные** | Нажмите **Запустить сеанс**. Когда появятся URL и токен, нажмите **Копировать промпт и данные** на Windows или **Копировать данные** на Mac. |
 | **4. Откройте чат Arena** | Войдите в [Arena](https://arena.ai/agent) и выберите **Agent Mode** или **Work**. Вставьте URL и токен прямо в чат и отправьте сообщение. Первым запросом попросите «Покажи список файлов в подключённой папке». |
+
 
 Запрос в журнале Arena Bridge подтверждает, что агент подключился. Подключение через сообщение в чате Arena ещё предстоит проверить в рабочем сеансе.
