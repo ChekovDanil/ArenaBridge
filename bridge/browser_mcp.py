@@ -18,7 +18,8 @@ from project_tools import NO_WINDOW, ToolError, installed_tool, stop_process
 
 PACKAGES = {
     "playwright": ("@playwright/mcp@0.0.86", ("--isolated", "--browser", "chrome")),
-    "devtools": ("chrome-devtools-mcp@1.15.0", ("--isolated", "--no-usage-statistics", "--no-performance-crux")),
+    "devtools": ("chrome-devtools-mcp@1.15.0",
+                 ("--isolated", "--no-usage-statistics", "--no-performance-crux", "--experimentalStructuredContent")),
 }
 LABELS = {"playwright": "Playwright", "devtools": "Chrome DevTools"}
 MAX_REPLY = 4 * 1024 * 1024
@@ -162,6 +163,8 @@ class BrowserMcp:
         for page in pages:
             if page.get("selected") is True:
                 return page["id"], page["url"]
+        if len(pages) == 1:
+            return pages[0]["id"], pages[0]["url"]
         raise ToolError("Не удалось определить открытую вкладку Chrome.")
 
     def run(self, action, args):
