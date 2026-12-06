@@ -100,6 +100,18 @@ def pc(stage, workspace):
         }, names
         assert not worker.call("pc_status")["isError"]
         assert worker.call("exec", command="echo hi")["isError"]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            inventory = pool.submit(worker.call, "pc_list_apps", query="arena bridge")
+            request = worker.event("approval")
+            assert "программы" in request["title"] and "arena bridge" in request["detail"]
+            worker.approve(request, False)
+            assert inventory.result(timeout=8)["isError"]
+
+            inventory = pool.submit(worker.call, "pc_list_apps", query="arena bridge")
+            worker.approve(worker.event("approval"), True)
+            reply = inventory.result(timeout=8)
+            assert not reply["isError"], reply
+            assert "applications" in json.loads(reply["content"][0]["text"])
 
         def result(tool_name, **arguments):
             reply = worker.call(tool_name, **arguments)
@@ -216,7 +228,7 @@ def project_workflow(stage, workspace):
     def launch(pool, check_id, allow=True, path=None):
         check = pool.submit(worker.call, "pc_run_check", check_id=check_id, path=path or repo.name)
         notice = worker.event("approval")
-        assert repo.name in notice["detail"] and "код проекта" in notice["detail"]
+        assert repo.name in notice["detail"] and "с правами текущего пользователя" in notice["detail"]
         worker.approve(notice, allow)
         response = check.result()
         assert response["isError"] != allow, response

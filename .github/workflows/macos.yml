@@ -1,0 +1,88 @@
+name: macOS
+
+on:
+  push:
+    paths: ['macos/**', '.github/workflows/macos.yml', 'bridge/**']
+  pull_request:
+    paths: ['macos/**', '.github/workflows/macos.yml', 'bridge/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: macOS 15 · ${{ matrix.arch }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Record toolchain
+        run: |
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          sw_vers
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
+          swift --version
+          python3 --version
+      - name: Test session state and window layouts
+        env:
+          ARENA_UI_PREVIEWS: ${{ runner.temp }}/arena-previews
+        run: swift test --package-path macos
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Window-previews-${{ matrix.arch }}
+          path: ${{ runner.temp }}/arena-previews/*.png
+          if-no-files-found: error
+      - name: Build .app and ZIP
+        run: bash macos/build-app.sh "$RUNNER_TEMP/arena-dist"
+      - name: Smoke test SwiftUI window and bundled bridge
+        run: |
+          unpacked="$(mktemp -d)"
+          ditto -x -k "$RUNNER_TEMP/arena-dist/Arena-Bridge-macOS-${{ matrix.arch }}.zip" "$unpacked"
+          app="$unpacked/Arena Bridge.app"
+          codesign --verify --strict --verbose=2 "$app"
+          python3 - "$app/Contents/MacOS/ArenaBridge" <<'PY'
+          import subprocess
+          import sys
+          run = subprocess.run([sys.argv[1], "--startup-smoke"], capture_output=True, text=True, timeout=35)
+          print(run.stdout, end="")
+          print(run.stderr, end="", file=sys.stderr)
+          assert run.returncode == 0 and "Arena Bridge: main view mounted" in run.stdout
+          PY
+          python3 macos/Tests/test_worker.py "$app/Contents/Resources"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Arena-Bridge-macOS-${{ matrix.arch }}
+          path: ${{ runner.temp }}/arena-dist/*.zip
+          if-no-files-found: error
+      - name: Install cloudflared for the live test
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/macos-native' || contains(github.event.head_commit.message, '[live tunnel]')))
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          brew list --versions cloudflared || brew install cloudflared
+          cloudflared --version
+      - name: Verify the live Cloudflare session
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/macos-native' || contains(github.event.head_commit.message, '[live tunnel]')))
+        run: |
+          unpacked="$(mktemp -d)"
+          ditto -x -k "$RUNNER_TEMP/arena-dist/Arena-Bridge-macOS-${{ matrix.arch }}.zip" "$unpacked"
+          ARENA_CI_PYTHON="$(command -v python3)" \
+            ARENA_CI_CLOUDFLARED="$(command -v cloudflared)" \
+            ARENA_CI_RESOURCES="$unpacked/Arena Bridge.app/Contents/Resources" \
+            swift test --package-path macos --filter SessionModelTests/testLiveCloudflareSession
