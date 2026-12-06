@@ -7,7 +7,7 @@ output="${1:-$project/dist}"
 mkdir -p "$output"
 output="$(cd "$output" && pwd)"
 app="$output/Arena Bridge.app"
-version="0.1.1"
+version="0.1.2"
 arch="$(uname -m)"
 
 if [[ -e "$app" ]]; then
@@ -30,7 +30,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundleName</key><string>Arena Bridge</string>
     <key>CFBundleDisplayName</key><string>Arena Bridge</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>2</string>
+    <key>CFBundleVersion</key><string>3</string>
     <key>CFBundleShortVersionString</key><string>$version</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>NSHighResolutionCapable</key><true/>
