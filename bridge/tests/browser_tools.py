@@ -66,10 +66,10 @@ def verify(browser_name):
                 assert "https://example.com" in approval["detail"]
                 send({"action": "approval", "id": approval["id"], "allow": True})
                 opened = navigation.result()
-                assert not opened["isError"], opened
-            screenshot = tool("snapshot")
-            assert not screenshot["isError"], screenshot
-            assert "Example Domain" in json.dumps(screenshot)
+                assert not opened.get("isError"), opened
+            snapshot = tool("snapshot")
+            assert not snapshot.get("isError"), snapshot
+            assert "Example Domain" in json.dumps(snapshot)
             print(f"PASS {browser_name}: approved navigation and real browser snapshot through Arena Bridge")
         finally:
             send({"action": "stop"})
