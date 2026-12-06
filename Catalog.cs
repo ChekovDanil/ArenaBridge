@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -77,10 +77,10 @@ namespace ArenaBridge
         // Prioritized by work scenario, with GitHub stars from the 20 Nov 2026 snapshot.
         internal static readonly CatalogEntry[] Popular = {
             Featured("microsoft/playwright-mcp", "Playwright", 39921, "Браузер и тесты", "Проверка веб-интерфейсов в браузере.",
-                steps: "Для Codex и других клиентов с поддержкой stdio. Для подключения в Арене нужен отдельный HTTPS-адрес этого MCP.",
-                codexSetup: "codex mcp add playwright -- cmd /d /c npx @playwright/mcp@latest", requirements: "Требуется Node.js 20 или новее и Codex CLI."),
+                steps: "Запускается на компьютере. Подключите в Codex или другом клиенте с поддержкой stdio.",
+                codexSetup: "codex mcp add playwright -- cmd /d /c npx -y @playwright/mcp@latest", requirements: "Требуется Node.js 20 или новее и Codex CLI."),
             Featured("ChromeDevTools/chrome-devtools-mcp", "Chrome DevTools", 58439, "Браузер и тесты", "Консоль, сетевые запросы и производительность страницы.",
-                steps: "Для Codex и других клиентов с поддержкой stdio. Для подключения в Арене нужен отдельный HTTPS-адрес этого MCP.",
+                steps: "Запускается на компьютере. Подключите в Codex или другом клиенте с поддержкой stdio.",
                 codexSetup: "codex mcp add chrome-devtools -- cmd /d /c npx -y chrome-devtools-mcp@latest", requirements: "Требуются Node.js LTS с npm, актуальный Chrome и Codex CLI."),
             Featured("upstash/context7", "Context7", 65156, "Код и документация", "Документация библиотек и примеры кода.", "https://mcp.context7.com/mcp"),
             Featured("github/github-mcp-server", "GitHub", 34608, "Код и документация", "Репозитории, задачи и пул-реквесты GitHub.", "https://api.githubcopilot.com/mcp/", "Нужен вход"),
@@ -588,6 +588,7 @@ namespace ArenaBridge
         private readonly CatalogScrollBar scrollBar;
         private readonly string savedPath;
         private readonly Action<string> log;
+        private readonly RowStyle addressesRow;
         private List<CatalogEntry> saved = new List<CatalogEntry>();
         private CatalogFeed browseFeed = new CatalogFeed();
         private CatalogFeed feed;
@@ -615,7 +616,7 @@ namespace ArenaBridge
             Font = Theme.Font();
 
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(0, 0, 0, 4) };
-            foreach (int height in new[] { 64, 44, 34 }) layout.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
+            foreach (int height in new[] { 48, 42, 40 }) layout.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             Controls.Add(layout);
             var heading = Theme.Label("Каталог MCP", Theme.TitleSize);
@@ -662,24 +663,20 @@ namespace ArenaBridge
                 ResetSearch();
             };
 
-            // Agent Web Census snapshot of the official MCP Registry, 3 Dec 2026.
-            var countRow = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, ColumnCount = 3 };
+            var countRow = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 4), ColumnCount = 2 };
             countRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 218));
-            countRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             countRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            var results = Theme.Label("Доступно 80\u00A0911", color: Theme.Muted);
-            results.Anchor = AnchorStyles.Left;
             category = new CategoryPicker("Категория каталога MCP", "Все серверы", "Код и документация",
                 "Браузер и тесты", "Дизайн и 3D", "Данные и автоматизация", "Яндекс");
             category.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             notice = Theme.Label("", color: Theme.Muted); notice.AutoSize = false; notice.AutoEllipsis = true;
             notice.Dock = DockStyle.Fill; notice.TextAlign = ContentAlignment.MiddleRight;
-            countRow.Controls.Add(category, 0, 0); countRow.Controls.Add(results, 1, 0); countRow.Controls.Add(notice, 2, 0);
+            countRow.Controls.Add(category, 0, 0); countRow.Controls.Add(notice, 1, 0);
             layout.Controls.Add(countRow, 0, 2);
 
             var cards = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
-            cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
-            cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
+            cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36));
+            cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 64));
             cards.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             names = new CatalogList {
                 BackColor = Theme.Surface, ForeColor = Theme.Text, BorderStyle = BorderStyle.None, AccessibleName = "Серверы MCP" };
@@ -702,11 +699,12 @@ namespace ArenaBridge
             cards.Controls.Add(listPanel, 0, 0);
 
             var card = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Margin = Padding.Empty,
-                Padding = new Padding(16, 13, 12, 12), BackColor = Theme.Surface };
+                Padding = new Padding(16, 14, 14, 12), BackColor = Theme.Surface };
             card.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
             card.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
             card.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            card.RowStyles.Add(new RowStyle(SizeType.Absolute, 43));
+            addressesRow = new RowStyle(SizeType.Absolute, 0);
+            card.RowStyles.Add(addressesRow);
             card.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
             title = Theme.Label("", 15); title.AutoSize = false; title.AutoEllipsis = true; title.Dock = DockStyle.Fill;
             meta = Theme.Label("", color: Theme.Muted); meta.AutoSize = false; meta.AutoEllipsis = true; meta.Dock = DockStyle.Fill;
@@ -768,12 +766,6 @@ namespace ArenaBridge
                 using (var marker = new SolidBrush(Theme.Accent)) args.Graphics.FillRectangle(marker, args.Bounds.X, args.Bounds.Y + 7, 2, args.Bounds.Height - 14);
             var heading = Rectangle.Inflate(args.Bounds, -12, 0);
             var flags = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
-            if (item.Stars > 0)
-            {
-                var metric = new Rectangle(heading.Right - 62, heading.Y, 62, heading.Height);
-                TextRenderer.DrawText(args.Graphics, "★ " + (item.Stars / 1000.0).ToString("0.#") + "k", Font, metric, Theme.Muted, flags | TextFormatFlags.Right);
-                heading.Width -= 68;
-            }
             TextRenderer.DrawText(args.Graphics, item.Title, Font, heading, Theme.Text, flags);
         }
 
@@ -816,21 +808,22 @@ namespace ArenaBridge
             CatalogEntry item = Current;
             title.Text = item?.Title ?? "Выберите сервер";
             addresses.Items.Clear();
-            addresses.Visible = item != null && item.Endpoints.Length != 0;
-            select.Visible = item != null && (item.Mode != null || addresses.Visible || item.CodexSetup != null);
+            bool hasAddresses = item != null && item.Endpoints.Length != 0;
+            addresses.Visible = hasAddresses;
+            addressesRow.Height = hasAddresses ? 40 : 0;
+            select.Visible = item != null && (item.Mode != null || hasAddresses || item.CodexSetup != null);
             source.Visible = item?.Documentation != null;
             forget.Visible = item?.Saved == true;
             if (item == null) { details.Text = ""; meta.Text = ""; return; }
             string steps = item.Steps ?? (item.Connection == "Нужен вход"
                 ? "Откройте инструкцию и войдите в сервис через поддерживаемый MCP-клиент. Для проверки с токеном используйте токен этого сервиса."
-                : addresses.Visible
+                : hasAddresses
                 ? "Нажмите «Подключить…», проверьте ответ MCP и скопируйте данные в Арену."
                 : "Откройте «Инструкция». Если сервер запускается локально, подключите его в клиенте с поддержкой stdio. Для Арены нужен доступный ей HTTPS MCP URL.");
             meta.Text = Kind(item) + (String.IsNullOrEmpty(item.Version) ? "" : "  ·  " + item.Version);
-            if (item.Stars > 0) meta.Text += "  ·  GitHub ★ " + item.Stars.ToString("N0") + " (20.11.2026)";
             details.Text = item.Description + "\r\n\r\n" + steps;
-            select.Text = item.Mode != null ? "Выбрать адаптер" : item.CodexSetup != null ? "Настроить в Codex" : "Подключить…";
-            if (addresses.Visible) { addresses.Items.AddRange(item.Endpoints); addresses.SelectedIndex = 0; }
+            select.Text = item.Mode != null ? "Выбрать адаптер" : item.CodexSetup != null ? "Как подключить" : "Подключить…";
+            if (hasAddresses) { addresses.Items.AddRange(item.Endpoints); addresses.SelectedIndex = 0; }
         }
 
         private void CancelRequest()
@@ -864,7 +857,7 @@ namespace ArenaBridge
                 failed ? "Реестр недоступен. Нажмите «Повторить»." :
                 request != null ? "Загрузка серверов…" :
                 query.Length > 0 && query.Length < 3 ? "Для поиска в реестре введите минимум три символа." :
-                feed.Complete && names.Entries.Count == 0 ? "Серверы не найдены." : query.Length == 0 ? "Сначала подборка" : "";
+                feed.Complete && names.Entries.Count == 0 ? "Серверы не найдены." : "";
         }
 
         private bool NearEnd { get { return names.Entries.Count - names.TopIndex <= names.VisibleRows + 4; } }
@@ -924,16 +917,16 @@ namespace ArenaBridge
 
         private void OpenLocalSetup(CatalogEntry item)
         {
-            using (var dialog = new Form { Text = item.Title + " · Настройка в Codex", StartPosition = FormStartPosition.CenterParent,
+            using (var dialog = new Form { Text = item.Title + " · Как подключить", StartPosition = FormStartPosition.CenterParent,
                 FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
-                ClientSize = new Size(640, 185), BackColor = Theme.Surface, ForeColor = Theme.Text, Font = Font, AutoScaleMode = AutoScaleMode.Dpi })
+                ClientSize = new Size(666, 254), BackColor = Theme.Surface, ForeColor = Theme.Text, Font = Font, AutoScaleMode = AutoScaleMode.Dpi })
             {
                 dialog.HandleCreated += (sender, args) => Theme.ApplyWindowChrome(dialog);
-                var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(17), ColumnCount = 1, RowCount = 4,
+                var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18), ColumnCount = 1, RowCount = 6,
                     BackColor = Theme.Surface };
-                foreach (int height in new[] { 29, 26, 40, 42 }) panel.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
+                foreach (int height in new[] { 28, 29, 40, 40, 29, 40 }) panel.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
                 panel.Controls.Add(Theme.Label(item.SetupRequirements, color: Theme.Muted), 0, 0);
-                panel.Controls.Add(Theme.Label("Выполните команду в терминале Windows и перезапустите Codex."), 0, 1);
+                panel.Controls.Add(Theme.Label("Codex · выполните команду в терминале и перезапустите Codex."), 0, 1);
                 var command = Input("Команда для Codex");
                 command.ReadOnly = true;
                 command.Text = item.CodexSetup;
@@ -941,13 +934,18 @@ namespace ArenaBridge
                 surface.Dock = DockStyle.Fill;
                 surface.Margin = new Padding(0, 0, 0, 7);
                 panel.Controls.Add(surface, 0, 2);
-                var copy = Theme.Button("Копировать команду", true);
+                var copy = Theme.Button("Копировать команду Codex", true);
                 copy.Anchor = AnchorStyles.Left;
                 copy.Click += (sender, args) => {
                     try { Clipboard.SetText(command.Text); copy.Text = "Команда скопирована"; log?.Invoke("Каталог MCP · скопирована команда настройки."); }
                     catch (ExternalException) { copy.Text = "Повторить копирование"; }
                 };
                 panel.Controls.Add(copy, 0, 3);
+                panel.Controls.Add(Theme.Label("Веб-клиенту нужен поддерживаемый HTTPS MCP URL.", color: Theme.Muted), 0, 4);
+                var docs = Theme.Button("Инструкция разработчика ↗");
+                docs.Anchor = AnchorStyles.Left;
+                docs.Click += (sender, args) => OpenSource();
+                panel.Controls.Add(docs, 0, 5);
                 dialog.Controls.Add(panel);
                 dialog.ShowDialog(this);
             }
