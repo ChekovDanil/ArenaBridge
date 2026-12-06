@@ -32,7 +32,7 @@ struct ArenaBridgeApp: App {
 @MainActor
 struct ConnectionView: View {
     let session: SessionModel
-    var version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.2"
+    var version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.3"
     @Environment(\.openWindow) private var openWindow
     @AppStorage("workspace") private var workspace = ""
     @AppStorage("python") private var python = ""
