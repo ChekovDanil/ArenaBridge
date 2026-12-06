@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -40,6 +40,42 @@ internal static class SessionUiMatrix
     private static void Require(bool ok, string action) { if (!ok) throw new Exception(action); }
     private static IEnumerable<Control> All(Control c) { return new[] { c }.Concat(c.Controls.Cast<Control>().SelectMany(All)); }
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr handle, int message, IntPtr value, IntPtr position);
+
+    private static void CheckVoiceSetup(MainWindow window)
+    {
+        Exception failure = null;
+        using (var timer = new Timer { Interval = 60 })
+        {
+            timer.Tick += (sender, args) => {
+                var dialog = window.OwnedForms.Single(form => form.Text == "Голосовой ввод");
+                timer.Stop();
+                try
+                {
+                    dialog.Size = dialog.MinimumSize;
+                    dialog.PerformLayout();
+                    var scroll = All(dialog).OfType<Panel>().Single(panel => panel.AccessibleName == "Инструкция по диктовке");
+                    Require(scroll.VerticalScroll.Visible, "voice instructions scroll at minimum size");
+                    SendMessage(scroll.Handle, 0x020A, (IntPtr)(-120 << 16), IntPtr.Zero);
+                    Require(scroll.AutoScrollPosition.Y < 0, "mouse wheel advances the instructions");
+                    scroll.AutoScrollPosition = new Point(0, scroll.DisplayRectangle.Height);
+                    var last = All(scroll).OfType<Label>().Last();
+                    var bottom = scroll.PointToClient(last.PointToScreen(new Point(0, last.Height))).Y;
+                    Require(bottom > 0 && bottom <= scroll.ClientSize.Height, "end of dictation instructions can be read");
+                    foreach (var button in All(dialog).OfType<Button>())
+                        Require(dialog.RectangleToScreen(dialog.ClientRectangle).Contains(button.RectangleToScreen(button.ClientRectangle)),
+                            "voice setup action is visible: " + button.Text);
+                }
+                catch (Exception ex) { failure = ex; }
+                finally { dialog.Close(); }
+            };
+            timer.Start();
+            All(window).OfType<Button>().Single(button => button.Text == "Голосовой ввод").PerformClick();
+        }
+        if (failure != null) throw new InvalidOperationException("Voice setup failed.", failure);
+    }
+
     [STAThread]
     private static void Main(string[] args)
     {
@@ -55,6 +91,7 @@ internal static class SessionUiMatrix
         using (var window = new MainWindow(settings) { Opacity = 0 })
         {
             window.Show();
+            CheckVoiceSetup(window);
             var start = Get<Button>(window, "start");
             var folder = All(window).OfType<RadioButton>().Single(button => button.Text == "Рабочая папка");
             var computer = All(window).OfType<RadioButton>().Single(button => button.Text == "Весь компьютер");
