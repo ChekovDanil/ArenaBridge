@@ -1,0 +1,145 @@
+name: Live Arena browser check
+
+on:
+  push:
+    branches: ['review/arena-browser-live-check']
+    paths: ['.github/workflows/arena-browser-live-check.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install Playwright MCP and Cloudflare tunnel
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          npm install --no-audit --no-fund --ignore-scripts @playwright/mcp@0.0.86
+          curl --fail --silent --show-error --location \
+            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 \
+            --output cloudflared
+          chmod +x cloudflared
+      - name: Offer a temporary browser fixture and verify a remote call
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { spawn } from 'node:child_process';
+          import { randomBytes } from 'node:crypto';
+          import { once } from 'node:events';
+          import { createServer } from 'node:http';
+          import { createInterface } from 'node:readline';
+          import { setTimeout as sleep } from 'node:timers/promises';
+          import { join } from 'node:path';
+
+          const nonce = randomBytes(9).toString('hex');
+          const expected = 'Arena browser fixture ' + nonce;
+          const fixture = createServer((req, res) => {
+            res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+            res.end('<!doctype html><title>Arena browser test</title><h1>' + expected + '</h1><p>Demo order 42</p>');
+          });
+          fixture.listen(0, '127.0.0.1');
+          await once(fixture, 'listening');
+          const fixtureUrl = 'http://127.0.0.1:' + fixture.address().port + '/';
+          const executable = process.env.ARENA_CHROME;
+          const playwright = spawn(process.execPath, ['node_modules/@playwright/mcp/cli.js',
+            '--headless', '--isolated', '--executable-path', executable], { stdio: ['pipe', 'pipe', 'inherit'] });
+          const pending = new Map();
+          let id = 0;
+          createInterface({ input: playwright.stdout }).on('line', line => {
+            const answer = JSON.parse(line);
+            pending.get(answer.id)?.(answer);
+          });
+          const speak = message => playwright.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
+          const call = (method, params) => new Promise((resolve, reject) => {
+            const number = ++id;
+            const deadline = setTimeout(() => { pending.delete(number); reject(Error(method + ' timeout')); }, 20000);
+            pending.set(number, answer => {
+              clearTimeout(deadline);
+              pending.delete(number);
+              if (answer.error || answer.result?.isError) reject(Error(JSON.stringify(answer)));
+              else resolve(answer.result);
+            });
+            speak({ id: number, method, params });
+          });
+          const protocol = '2025-11-25';
+          const init = await call('initialize', { protocolVersion: protocol, capabilities: {},
+            clientInfo: { name: 'arena-live-test', version: '1' } });
+          speak({ method: 'notifications/initialized' });
+          await call('tools/call', { name: 'browser_navigate', arguments: { url: fixtureUrl } });
+          const snapshot = await call('tools/call', { name: 'browser_snapshot', arguments: {} });
+          assert.ok(JSON.stringify(snapshot).includes(expected));
+
+          const tools = ['browser_navigate', 'browser_snapshot'].map(name => ({
+            name, description: name === 'browser_navigate' ? 'Open the fixed synthetic test page.' : 'Read the synthetic test page.',
+            inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+          }));
+          let completed;
+          const remote = new Promise(resolve => { completed = resolve; });
+          let seenNavigation = false;
+          const requestProof = randomBytes(16).toString('hex');
+          const path = '/' + requestProof + '/mcp';
+          const portal = createServer(async (req, res) => {
+            if (req.method !== 'POST' || req.url !== path) { res.writeHead(404).end(); return; }
+            const answer = (body, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+            let request;
+            try {
+              let content = '';
+              for await (const chunk of req) {
+                content += chunk;
+                if (content.length > 4096) { res.writeHead(413).end(); return; }
+              }
+              request = JSON.parse(content);
+              if (request.method === 'notifications/initialized') { res.writeHead(202).end(); return; }
+              let result;
+              if (request.method === 'initialize') result = init;
+              else if (request.method === 'ping') result = {};
+              else if (request.method === 'tools/list') result = { tools };
+              else if (request.method === 'tools/call' && tools.some(tool => tool.name === request.params?.name)) {
+                if (Object.keys(request.params.arguments ?? {}).length) throw Error('This fixture accepts no input arguments');
+                const name = request.params.name;
+                result = await call('tools/call', { name, arguments: name === 'browser_navigate' ? { url: fixtureUrl } : {} });
+                if (name === 'browser_navigate') {
+                  seenNavigation = true;
+                  console.log('REMOTE CALL browser_navigate');
+                } else if (seenNavigation && JSON.stringify(result).includes(expected)) {
+                  console.log('REMOTE CALL browser_snapshot: ' + expected);
+                  completed();
+                }
+              } else throw Error('Method not available in the test fixture');
+              answer({ jsonrpc: '2.0', id: request.id, result });
+            } catch (error) {
+              answer({ jsonrpc: '2.0', id: request?.id ?? null, error: { code: -32602, message: error.message } });
+            }
+          });
+          portal.listen(0, '127.0.0.1');
+          await once(portal, 'listening');
+          const tunnel = spawn('./cloudflared', ['tunnel', '--no-autoupdate', '--protocol', 'http2', '--url',
+            'http://127.0.0.1:' + portal.address().port], { stdio: ['ignore', 'ignore', 'pipe'] });
+          let address;
+          createInterface({ input: tunnel.stderr }).on('line', line => {
+            const url = line.match(/https:\/\/[a-z\d-]+\.trycloudflare\.com/i);
+            if (!address && url) { address = url[0] + path; console.log('TEST_ENDPOINT ' + address); }
+          });
+          try {
+            const delivered = await Promise.race([remote.then(() => true), sleep(360000, false, { ref: false })]);
+            assert.ok(delivered, 'The fixture expired before receiving the two expected remote calls.');
+            console.log('PASS remote fixture page opened and read through Playwright MCP');
+            await sleep(6000);
+          } finally {
+            tunnel.kill();
+            playwright.stdin.end();
+            playwright.kill();
+            portal.close();
+            fixture.close();
+          }
+          JS
+        env:
+          ARENA_CHROME: /usr/bin/google-chrome
