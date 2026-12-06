@@ -35,7 +35,7 @@ namespace ArenaBridge
             {
                 string executable = FindOnPath("codex.exe") ?? FindOnPath("codex.cmd") ?? FindPackagedCli();
                 if (executable == null) return "Codex CLI не найден. Установите Codex CLI, затем повторите.";
-                if (FindOnPath("npx.cmd") == null && FindOnPath("npx.exe") == null)
+                if (command.StartsWith("-- cmd ", StringComparison.Ordinal) && FindOnPath("npx.cmd") == null && FindOnPath("npx.exe") == null)
                     return "npm не найден. Установите Node.js с npm, затем перезапустите Arena Bridge.";
 
                 var servers = Discovery.Json.Deserialize<Dictionary<string, object>[]>(Run(executable, "mcp list --json"));
@@ -162,7 +162,8 @@ namespace ArenaBridge
             Featured("ChromeDevTools/chrome-devtools-mcp", "Chrome DevTools", 58439, "Браузер и тесты", "Консоль, сетевые запросы и производительность страницы.",
                 steps: "Запускается на компьютере. Подключите в Codex или другом клиенте с поддержкой stdio.",
                 codexName: "chrome-devtools", codexSetup: "-- cmd /d /c npx -y chrome-devtools-mcp@latest", requirements: "Требуются Node.js LTS с npm, актуальный Chrome и Codex CLI."),
-            Featured("upstash/context7", "Context7", 65156, "Код и документация", "Документация библиотек и примеры кода.", "https://mcp.context7.com/mcp"),
+            Featured("upstash/context7", "Context7", 65156, "Код и документация", "Документация библиотек и примеры кода.", "https://mcp.context7.com/mcp",
+                codexName: "context7", codexSetup: "--url https://mcp.context7.com/mcp"),
             Featured("github/github-mcp-server", "GitHub", 34608, "Код и документация", "Репозитории, задачи и пул-реквесты GitHub.", "https://api.githubcopilot.com/mcp/", "Нужен вход"),
             Featured("DeusData/codebase-memory-mcp", "Codebase Memory", 48905, "Код и документация", "Поиск по структуре проекта и связям в коде."),
             Featured("tirth8205/code-review-graph", "Code Review Graph", 32879, "Код и документация", "Граф связей в коде для проверки изменений."),
@@ -225,7 +226,7 @@ namespace ArenaBridge
             string url = null, string connection = null, string steps = null, string codexSetup = null, string requirements = null, string codexName = null)
         {
             var entry = Service("github/" + repo, title, category, description, "https://github.com/" + repo,
-                url, connection ?? (codexSetup != null ? "Локальный MCP" : url == null ? "Локальная установка" : null), steps);
+                url, connection ?? (url == null && codexSetup != null ? "Локальный MCP" : url == null ? "Локальная установка" : null), steps);
             entry.Stars = stars;
             entry.CodexSetup = codexSetup;
             entry.CodexName = codexName;
@@ -908,7 +909,7 @@ namespace ArenaBridge
                 : "Откройте «Инструкция». Если сервер запускается локально, подключите его в клиенте с поддержкой stdio. Для Арены нужен доступный ей HTTPS MCP URL.");
             meta.Text = Kind(item) + (String.IsNullOrEmpty(item.Version) ? "" : "  ·  " + item.Version);
             details.Text = item.Description + "\r\n" + steps;
-            select.Text = item.Mode != null ? "Выбрать адаптер" : item.CodexSetup != null ? "Как подключить" : "Подключить…";
+            select.Text = item.Mode != null ? "Выбрать адаптер" : hasAddresses ? "Подключить…" : "Как подключить";
             if (hasAddresses) { addresses.Items.AddRange(item.Endpoints); addresses.SelectedIndex = 0; }
         }
 
@@ -995,10 +996,14 @@ namespace ArenaBridge
             if (item == null) return;
             log?.Invoke("Каталог MCP · открыта настройка карточки " + item.Title + ".");
             if (item.Mode != null) { AdapterSelected?.Invoke(item.Mode); return; }
-            if (item.CodexSetup != null) { OpenLocalSetup(item); return; }
             string url = addresses.SelectedItem as string;
-            if (url == null) return;
-            using (var connection = new RemoteWindow(item.Title, url, log)) connection.ShowDialog(this);
+            if (url == null)
+            {
+                if (item.CodexSetup != null) OpenLocalSetup(item);
+                return;
+            }
+            Func<string> addToCodex = item.CodexSetup == null ? (Func<string>)null : () => CodexRegistration.Add(item.CodexName, item.CodexSetup);
+            using (var connection = new RemoteWindow(item.Title, url, log, addToCodex)) connection.ShowDialog(this);
         }
 
         private void OpenLocalSetup(CatalogEntry item)
