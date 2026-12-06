@@ -33,6 +33,7 @@ struct ArenaBridgeApp: App {
 struct ConnectionView: View {
     let session: SessionModel
     var version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.3"
+    var checksUpdatesAutomatically = true
     @Environment(\.openWindow) private var openWindow
     @AppStorage("workspace") private var workspace = ""
     @AppStorage("python") private var python = ""
@@ -41,6 +42,11 @@ struct ConnectionView: View {
     @State private var copiedCredentials: Credentials?
     @State private var showingGuide = false
     @State private var copiedPrompt = false
+    @State private var checkingUpdate = false
+    @State private var announcedUpdate: String?
+    @State private var updateURL: URL?
+    @State private var updateMessage = ""
+    @State private var showingUpdate = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -85,11 +91,21 @@ struct ConnectionView: View {
             }
             HStack {
                 HStack(spacing: 5) {
-                    Link(destination: URL(string: "https://github.com/ChekovDanil/ArenaBridge/releases?q=macos")!) {
+                    Button { Task { await checkUpdate(manual: true) } } label: {
                         Image(systemName: "arrow.clockwise")
                     }
-                    .accessibilityLabel("Открыть выпуски для Mac")
-                    .help("Открыть выпуски для Mac на GitHub")
+                    .buttonStyle(.borderless)
+                    .disabled(checkingUpdate)
+                    .accessibilityLabel("Проверить обновления")
+                    .help("Проверить обновления")
+                    .alert("Обновление Arena Bridge", isPresented: $showingUpdate) {
+                        if let updateURL {
+                            Button("Открыть на GitHub") { NSWorkspace.shared.open(updateURL) }
+                        }
+                        Button("Закрыть", role: .cancel) {}
+                    } message: {
+                        Text(updateMessage)
+                    }
                     Text("Версия " + version)
                 }
                 .foregroundStyle(.secondary)
@@ -100,6 +116,13 @@ struct ConnectionView: View {
             .font(.caption)
         }
         .padding(24)
+        .task {
+            guard checksUpdatesAutomatically, !CommandLine.arguments.contains("--startup-smoke") else { return }
+            while !Task.isCancelled {
+                if !session.phase.running { await checkUpdate(manual: false) }
+                do { try await Task.sleep(for: .seconds(6 * 60 * 60)) } catch { break }
+            }
+        }
         .onChange(of: session.credentials) { _, updated in
             if updated != copiedCredentials { copied = false; copiedPrompt = false; copiedCredentials = nil }
         }
@@ -129,6 +152,31 @@ struct ConnectionView: View {
             Button("Отклонить", role: .cancel) { session.answer(request.id, allowed: false) }
         } message: { request in
             Text(request.detail)
+        }
+    }
+
+    private func checkUpdate(manual: Bool) async {
+        guard !checkingUpdate else { return }
+        checkingUpdate = true
+        defer { checkingUpdate = false }
+        do {
+            if let update = try await MacUpdate.check(current: version) {
+                guard !Task.isCancelled, manual || (!session.phase.running && announcedUpdate != update.version) else { return }
+                announcedUpdate = update.version
+                let kind = update.preview ? "предварительная версия" : "версия"
+                updateMessage = "Доступна \(kind) \(update.version). Сейчас установлена \(version)."
+                updateURL = update.releaseURL
+                showingUpdate = true
+            } else if manual {
+                updateMessage = "Установлена актуальная версия \(version)."
+                updateURL = nil
+                showingUpdate = true
+            }
+        } catch {
+            guard manual, !Task.isCancelled else { return }
+            updateMessage = "Не удалось проверить обновления. Выпуски можно открыть на GitHub."
+            updateURL = MacUpdate.releasesURL
+            showingUpdate = true
         }
     }
 
