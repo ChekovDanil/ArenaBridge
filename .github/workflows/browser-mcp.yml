@@ -1,7 +1,7 @@
 name: Browser MCP
 on:
   push:
-    paths: ['.github/workflows/browser-mcp.yml']
+    paths: ['.github/workflows/browser-mcp.yml', '.github/scripts/playwright-acceptance.mjs']
   workflow_dispatch:
 permissions:
   contents: read
@@ -98,3 +98,31 @@ jobs:
             for (const result of results) if(result.status==="rejected"){console.error(result.reason.message.slice(0,1700));process.exitCode=1;}
           } finally { server.close(); }
           JS
+
+  playwright-acceptance:
+    name: Playwright MCP · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-15, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install Playwright MCP and Chromium
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/playwright-acceptance"
+          cp .github/scripts/playwright-acceptance.mjs "$RUNNER_TEMP/playwright-acceptance/"
+          cd "$RUNNER_TEMP/playwright-acceptance"
+          npm install --no-audit --no-fund --ignore-scripts @playwright/mcp@0.0.86
+          node node_modules/@playwright/mcp/cli.js install-browser chrome-for-testing
+      - name: Exercise browser form via stdio and Streamable HTTP
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/playwright-acceptance"
+          node playwright-acceptance.mjs
