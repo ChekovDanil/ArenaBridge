@@ -1,0 +1,24 @@
+name: Prepare repository layout
+on:
+  push:
+    branches: ['review/layout-transfer']
+    paths: ['.github/workflows/prepare-layout.yml']
+permissions:
+  contents: write
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          set -euo pipefail
+          cp repository-layout.patch "$RUNNER_TEMP/repository-layout.patch"
+          echo 'd56e6c0804906ff40c55f6038b1316ff57671beb0c6d857ae2e7e06d01a5e98a  '"$RUNNER_TEMP/repository-layout.patch" | sha256sum -c
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c review/repository-layout e6431cf89d276a1e7e3042a2f3c2c4edba56b309
+          git am "$RUNNER_TEMP/repository-layout.patch"
+          test "$(git rev-parse 'HEAD^{tree}')" = 'd04237371ab8c2a8921ea33991deca4577137f5d'
+          git push origin HEAD:refs/heads/review/repository-layout
