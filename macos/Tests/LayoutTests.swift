@@ -7,8 +7,8 @@ import XCTest
 final class LayoutTests: XCTestCase {
     func testMainSettingsAndDictationWindows() throws {
         _ = NSApplication.shared
-        try inspect(ConnectionView(session: SessionModel(), version: "0.1.3"), "main", 640, 480)
-        try inspect(ConnectionView(session: SessionModel(), version: "0.1.3"), "main-small", 540, 420)
+        try inspect(ConnectionView(session: SessionModel(), version: "0.1.3", checksUpdatesAutomatically: false), "main", 640, 480)
+        try inspect(ConnectionView(session: SessionModel(), version: "0.1.3", checksUpdatesAutomatically: false), "main-small", 540, 420)
         try inspect(ComponentsView(), "settings", 520, 220)
         try inspect(VoiceSetupView(), "voice", 495, 360)
         try inspect(VoiceSetupView(), "voice-small", 350, 230, checkScroll: true)
