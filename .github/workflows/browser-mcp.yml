@@ -1,0 +1,100 @@
+name: Browser MCP
+on:
+  push:
+    paths: ['.github/workflows/browser-mcp.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check Playwright and Chrome DevTools against a local test page
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          npm install --no-audit --no-fund --ignore-scripts @playwright/mcp@0.0.86 chrome-devtools-mcp@1.15.0
+          export ARENA_TEST_CHROME="$(command -v google-chrome)"
+          node --input-type=module <<'JS'
+          import { spawn } from "node:child_process";
+          import { createInterface } from "node:readline";
+          import { createServer } from "node:http";
+          import { once } from "node:events";
+          import { resolve } from "node:path";
+          import { readFileSync } from "node:fs";
+          import assert from "node:assert/strict";
+          
+          
+          const chrome = process.env.ARENA_TEST_CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe";
+          const server = createServer((request, response) => {
+            response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+            response.end('<!doctype html><title>Arena Bridge MCP fixture</title><h1>Arena Bridge MCP fixture</h1><button onclick="this.textContent=\'Saved\'">Save</button><script>console.log("arena-mcp-fixture")</script>');
+          });
+          server.listen(0, "127.0.0.1");
+          await once(server, "listening");
+          const url = "http://127.0.0.1:" + server.address().port;
+          const tests = [
+            ["Playwright", "@playwright/mcp", ["--headless", "--isolated", "--executable-path", chrome], "browser_navigate", "browser_snapshot", "browser_console_messages"],
+            ["Chrome DevTools", "chrome-devtools-mcp", ["--headless", "--isolated", "--executablePath", chrome, "--no-usage-statistics", "--no-performance-crux"], "navigate_page", "take_snapshot", "list_console_messages"]
+          ];
+          async function run([name, pkg, args, nav, snapshot, consoleTool]) {
+            const pkgDir = resolve("node_modules", pkg);
+            const meta = JSON.parse(readFileSync(resolve(pkgDir, "package.json")));
+            const cli = typeof meta.bin === "string" ? meta.bin : Object.values(meta.bin)[0];
+            const proc = spawn(process.execPath, [resolve(pkgDir, cli), ...args], { windowsHide: true });
+            const reader = createInterface({ input: proc.stdout });
+            let id = 0;
+            let errorLog = "";
+            proc.stderr.on("data", chunk => { errorLog = (errorLog + chunk).slice(-2000); });
+            const pending = new Map();
+            proc.on("error", err => { errorLog += err; });
+            reader.on("line", (line) => {
+              let msg; try { msg = JSON.parse(line); } catch { return; }
+              pending.get(msg.id)?.(msg);
+            });
+            const send = msg => proc.stdin.write(JSON.stringify({ jsonrpc:"2.0", ...msg }) + "\n");
+            const call = (method, params) => new Promise((resolve, reject) => {
+              const next = ++id;
+              const timeout = setTimeout(() => { pending.delete(next); reject(new Error(name + " timed out in " + method + " " + errorLog)); }, 20000);
+              pending.set(next, msg => {
+                clearTimeout(timeout); pending.delete(next);
+                if (msg.error || msg.result?.isError) reject(new Error(JSON.stringify(msg)));
+                else resolve(msg.result);
+              });
+              send({ id: next, method, params });
+            });
+            try {
+              await call("initialize", { protocolVersion:"2025-11-25", capabilities:{}, clientInfo:{name:"arena-bridge-smoke",version:"1"} });
+              send({method:"notifications/initialized"});
+              const {tools} = await call("tools/list", {});
+              assert(tools.find(t=>t.name===nav));
+              const pageArgs = {}
+              console.log("PASS",name,"initialize and list",tools.length,"tools");
+              if (name === "Chrome DevTools") {
+                const pages = await call("tools/call", {name:"list_pages",arguments:{}});
+                const match = pages.content.map(block=>block.text || "").join("\n").match(/^\s*(\d+):\s+/m);
+                assert(match, JSON.stringify(pages));
+                pageArgs.pageId = Number(match[1]);
+              }
+              await call("tools/call",{name:nav,arguments:{url,...pageArgs}});
+              const screen = await call("tools/call",{name:snapshot,arguments:pageArgs});
+              assert.match(JSON.stringify(screen), /Arena Bridge MCP fixture/);
+              const logs = await call("tools/call",{name:consoleTool,arguments:pageArgs});
+              assert.match(JSON.stringify(logs),/arena-mcp-fixture/);
+              console.log("PASS",name,meta.version,tools.length,"tools, page navigation, snapshot and console");
+            } finally {
+              proc.stdin.end();
+              if (proc.exitCode===null) { await Promise.race([once(proc,"exit"),new Promise(r=>setTimeout(r,2000))]); }
+              if (proc.exitCode===null) proc.kill();
+              reader.close();
+            }
+          }
+          try {
+            const results = await Promise.allSettled(tests.map(run));
+            for (const result of results) if(result.status==="rejected"){console.error(result.reason.message.slice(0,1700));process.exitCode=1;}
+          } finally { server.close(); }
+          JS
