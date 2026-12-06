@@ -1,0 +1,22 @@
+name: Transfer one-click MCP source
+on:
+  push:
+    branches: ['review/layout-transfer']
+    paths: ['.github/workflows/prepare-one-click.yml']
+permissions:
+  contents: write
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          set -euo pipefail
+          echo 'd11c81d25c60064ad4d2c4f31b3d28c1e4df2ab17ae4a9b6010bc89d7889e71d  one-click-mcp.bundle' | sha256sum -c
+          git bundle verify one-click-mcp.bundle
+          git fetch ./one-click-mcp.bundle refs/heads/review/one-click-mcp
+          test "$(git rev-parse FETCH_HEAD)" = '18c3c1bdf13267fe1b1b2183de84e7a1920321e7'
+          test "$(git rev-parse 'FETCH_HEAD^')" = '7a46ca66c8721be8dec17ea93a2cb0098c77bb63'
+          git push origin FETCH_HEAD:refs/heads/review/one-click-mcp
