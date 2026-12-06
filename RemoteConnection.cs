@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -162,12 +162,12 @@ namespace ArenaBridge
         private readonly Action<string> log;
         private CancellationTokenSource check;
 
-        internal RemoteWindow(string title, string address, Action<string> log = null, Func<string> addToCodex = null)
+        internal RemoteWindow(string title, string address, Action<string> log = null)
         {
             this.address = address;
             this.log = log;
             Text = "Проверка MCP · Arena Bridge";
-            ClientSize = new Size(addToCodex == null ? 600 : 695, 315);
+            ClientSize = new Size(600, 315);
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = ShowInTaskbar = false;
@@ -197,9 +197,9 @@ namespace ArenaBridge
             layout.Controls.Add(tokenSurface, 0, 5);
             var actions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1,
                 Margin = Padding.Empty, Padding = new Padding(0, 6, 0, 6), BackColor = Theme.Surface };
-            for (int i = 0; i < (addToCodex == null ? 3 : 4); i++) actions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            if (addToCodex == null) actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            test = Theme.Button("Проверить MCP", addToCodex == null);
+            for (int i = 0; i < 3; i++) actions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            test = Theme.Button("Проверить MCP", true);
             Button copyUrl = Theme.Button("Копировать URL"), copyToken = Theme.Button("Копировать токен");
             copyToken.Enabled = false;
             test.Click += (sender, args) => Verify();
@@ -214,20 +214,6 @@ namespace ArenaBridge
             status = Theme.Label("Если сайт требует входа через браузер, используйте вход в MCP-клиенте по инструкции сервиса.", color: Theme.Muted);
             status.MaximumSize = new Size(565, 0); status.Margin = new Padding(0, 7, 0, 0);
             layout.Controls.Add(status, 0, 7);
-            if (addToCodex != null)
-            {
-                var add = Theme.Button("Добавить в Codex", true);
-                add.Click += async (sender, args) => {
-                    add.Enabled = false;
-                    status.ForeColor = Theme.Muted;
-                    status.Text = "Проверяем настройки Codex…";
-                    string result = await Task.Run(addToCodex);
-                    if (IsDisposed) return;
-                    status.Text = result;
-                    add.Enabled = true;
-                };
-                actions.Controls.Add(add, 3, 0);
-            }
             Controls.Add(layout);
             FormClosing += (sender, args) => {
                 if (check != null)

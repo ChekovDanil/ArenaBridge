@@ -35,7 +35,7 @@ namespace ArenaBridge
             {
                 string executable = FindOnPath("codex.exe") ?? FindOnPath("codex.cmd") ?? FindPackagedCli();
                 if (executable == null) return "Codex CLI не найден. Установите Codex CLI, затем повторите.";
-                if (command.StartsWith("-- cmd ", StringComparison.Ordinal) && FindOnPath("npx.cmd") == null && FindOnPath("npx.exe") == null)
+                if (FindOnPath("npx.cmd") == null && FindOnPath("npx.exe") == null)
                     return "npm не найден. Установите Node.js с npm, затем перезапустите Arena Bridge.";
 
                 var servers = Discovery.Json.Deserialize<Dictionary<string, object>[]>(Run(executable, "mcp list --json"));
@@ -157,13 +157,12 @@ namespace ArenaBridge
         // Prioritized by work scenario, with GitHub stars from the 20 Nov 2026 snapshot.
         internal static readonly CatalogEntry[] Popular = {
             Featured("microsoft/playwright-mcp", "Playwright", 39921, "Браузер и тесты", "Проверка веб-интерфейсов в браузере.",
-                steps: "Запускается на компьютере. Подключите в Codex или другом клиенте с поддержкой stdio.",
-                codexName: "playwright", codexSetup: "-- cmd /d /c npx -y @playwright/mcp@latest", requirements: "Требуется Node.js 20 или новее и Codex CLI."),
+                steps: "Запускается на компьютере через MCP-клиент с поддержкой stdio. Прямое подключение к Arena не подтверждено.",
+                codexName: "playwright", codexSetup: "-- cmd /d /c npx -y @playwright/mcp@latest", requirements: "Для запуска нужны Node.js 20 или новее и npm."),
             Featured("ChromeDevTools/chrome-devtools-mcp", "Chrome DevTools", 58439, "Браузер и тесты", "Консоль, сетевые запросы и производительность страницы.",
-                steps: "Запускается на компьютере. Подключите в Codex или другом клиенте с поддержкой stdio.",
-                codexName: "chrome-devtools", codexSetup: "-- cmd /d /c npx -y chrome-devtools-mcp@latest", requirements: "Требуются Node.js LTS с npm, актуальный Chrome и Codex CLI."),
-            Featured("upstash/context7", "Context7", 65156, "Код и документация", "Документация библиотек и примеры кода.", "https://mcp.context7.com/mcp",
-                codexName: "context7", codexSetup: "--url https://mcp.context7.com/mcp"),
+                steps: "Запускается на компьютере через MCP-клиент с поддержкой stdio. Прямое подключение к Arena не подтверждено.",
+                codexName: "chrome-devtools", codexSetup: "-- cmd /d /c npx -y chrome-devtools-mcp@latest", requirements: "Для запуска нужны Node.js LTS с npm и актуальный Chrome."),
+            Featured("upstash/context7", "Context7", 65156, "Код и документация", "Документация библиотек и примеры кода.", "https://mcp.context7.com/mcp"),
             Featured("github/github-mcp-server", "GitHub", 34608, "Код и документация", "Репозитории, задачи и пул-реквесты GitHub.", "https://api.githubcopilot.com/mcp/", "Нужен вход"),
             Featured("DeusData/codebase-memory-mcp", "Codebase Memory", 48905, "Код и документация", "Поиск по структуре проекта и связям в коде."),
             Featured("tirth8205/code-review-graph", "Code Review Graph", 32879, "Код и документация", "Граф связей в коде для проверки изменений."),
@@ -666,7 +665,7 @@ namespace ArenaBridge
         private readonly ComboBox addresses;
         private readonly CategoryPicker category;
         private readonly Label title, meta, notice, details;
-        private readonly Button select, source, refresh, forget;
+        private readonly Button select, source, refresh, forget, checkDirect;
         private readonly CatalogScrollBar scrollBar;
         private readonly string savedPath;
         private readonly Action<string> log;
@@ -804,7 +803,9 @@ namespace ArenaBridge
             var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
             select = Theme.Button("Выбрать", true); source = Theme.Button("Инструкция"); forget = Theme.Button("Удалить URL");
             select.Click += (sender, args) => UseSelected(); source.Click += (sender, args) => OpenSource(); forget.Click += (sender, args) => RemoveSelected();
-            actions.Controls.AddRange(new Control[] { select, source, forget });
+            checkDirect = Theme.Button("Проверить URL");
+            checkDirect.Click += (sender, args) => UseSelected(checkUrl: true);
+            actions.Controls.AddRange(new Control[] { select, checkDirect, source, forget });
             card.Controls.Add(title, 0, 0); card.Controls.Add(meta, 0, 1); card.Controls.Add(details, 0, 2);
             card.Controls.Add(addresses, 0, 3); card.Controls.Add(actions, 0, 4);
             cards.Controls.Add(card, 1, 0);
@@ -896,20 +897,25 @@ namespace ArenaBridge
             title.Text = item?.Title ?? "Выберите сервер";
             addresses.Items.Clear();
             bool hasAddresses = item != null && item.Endpoints.Length != 0;
-            addresses.Visible = hasAddresses;
-            addressesRow.Height = hasAddresses ? 40 : 0;
-            select.Visible = item != null && (item.Mode != null || hasAddresses || item.CodexSetup != null);
+            bool inArena = HasArenaConnector(item);
+            addresses.Visible = hasAddresses && !inArena;
+            addressesRow.Height = hasAddresses && !inArena ? 40 : 0;
+            select.Visible = item != null && (inArena || item.Mode != null || hasAddresses || item.CodexSetup != null);
+            checkDirect.Visible = inArena && hasAddresses;
             source.Visible = item?.Documentation != null;
             forget.Visible = item?.Saved == true;
             if (item == null) { details.Text = ""; meta.Text = ""; return; }
-            string steps = item.Steps ?? (item.Connection == "Нужен вход"
+            string steps = inArena
+                ? "Откройте Agent Mode, выберите " + item.Title + " под полем сообщения и войдите в сервис."
+                : item.Steps ?? (item.Connection == "Нужен вход"
                 ? "Откройте инструкцию и войдите в сервис через поддерживаемый MCP-клиент. Для проверки с токеном используйте токен этого сервиса."
                 : hasAddresses
                 ? "Нажмите «Подключить…», проверьте ответ MCP и добавьте URL в клиент с поддержкой внешних MCP."
                 : "Откройте «Инструкция». Если сервер запускается локально, подключите его в клиенте с поддержкой stdio. Для Арены нужен доступный ей HTTPS MCP URL.");
-            meta.Text = Kind(item) + (String.IsNullOrEmpty(item.Version) ? "" : "  ·  " + item.Version);
+            meta.Text = (inArena ? "Коннектор Arena" : Kind(item)) + (String.IsNullOrEmpty(item.Version) ? "" : "  ·  " + item.Version);
             details.Text = item.Description + "\r\n" + steps;
-            select.Text = item.Mode != null ? "Выбрать адаптер" : hasAddresses ? "Подключить…" : "Как подключить";
+            select.Text = inArena ? "Открыть в Arena ↗" : item.Mode != null ? "Выбрать адаптер" :
+                hasAddresses ? "Подключить…" : "Как подключить";
             if (hasAddresses) { addresses.Items.AddRange(item.Endpoints); addresses.SelectedIndex = 0; }
         }
 
@@ -990,20 +996,29 @@ namespace ArenaBridge
             }
         }
 
-        private void UseSelected()
+        private static bool HasArenaConnector(CatalogEntry item)
+        {
+            return item?.Name == "github/github-mcp-server" || item?.Name == "supabase/mcp";
+        }
+
+        private void UseSelected(bool checkUrl = false)
         {
             CatalogEntry item = Current;
             if (item == null) return;
             log?.Invoke("Каталог MCP · открыта настройка карточки " + item.Title + ".");
             if (item.Mode != null) { AdapterSelected?.Invoke(item.Mode); return; }
+            if (!checkUrl && HasArenaConnector(item))
+            {
+                OpenLink("https://arena.ai/agent");
+                return;
+            }
             string url = addresses.SelectedItem as string;
             if (url == null)
             {
                 if (item.CodexSetup != null) OpenLocalSetup(item);
                 return;
             }
-            Func<string> addToCodex = item.CodexSetup == null ? (Func<string>)null : () => CodexRegistration.Add(item.CodexName, item.CodexSetup);
-            using (var connection = new RemoteWindow(item.Title, url, log, addToCodex)) connection.ShowDialog(this);
+            using (var connection = new RemoteWindow(item.Title, url, log)) connection.ShowDialog(this);
         }
 
         private void OpenLocalSetup(CatalogEntry item)
@@ -1016,8 +1031,8 @@ namespace ArenaBridge
                 var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18), ColumnCount = 1, RowCount = 5,
                     BackColor = Theme.Surface };
                 foreach (int height in new[] { 28, 33, 42, 38, 40 }) panel.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
-                panel.Controls.Add(Theme.Label(item.SetupRequirements, color: Theme.Muted), 0, 0);
-                panel.Controls.Add(Theme.Label("Добавьте сервер в Codex. При первом запуске Codex скачает пакет через npm."), 0, 1);
+                panel.Controls.Add(Theme.Label("Локальная настройка · " + item.Title, Theme.SectionSize), 0, 0);
+                panel.Controls.Add(Theme.Label(item.SetupRequirements), 0, 1);
                 string command = "codex mcp add " + item.CodexName + " " + item.CodexSetup;
                 var copy = Theme.Button("Копировать команду Codex");
                 copy.Anchor = AnchorStyles.Left;
@@ -1025,7 +1040,7 @@ namespace ArenaBridge
                     try { Clipboard.SetText(command); copy.Text = "Команда скопирована"; log?.Invoke("Каталог MCP · скопирована команда настройки."); }
                     catch (ExternalException) { copy.Text = "Повторить копирование"; }
                 };
-                var add = Theme.Button("Добавить в Codex", true);
+                var add = Theme.Button("Добавить в Codex");
                 var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, WrapContents = false };
                 actions.Controls.AddRange(new Control[] { add, copy });
                 panel.Controls.Add(actions, 0, 2);
@@ -1041,7 +1056,7 @@ namespace ArenaBridge
                     instruction.Text = result;
                     add.Enabled = true;
                 };
-                var docs = Theme.Button("Инструкция разработчика ↗");
+                var docs = Theme.Button("Инструкция разработчика ↗", true);
                 docs.Anchor = AnchorStyles.Left;
                 docs.Click += (sender, args) => OpenSource();
                 panel.Controls.Add(docs, 0, 4);
@@ -1053,11 +1068,15 @@ namespace ArenaBridge
         private void OpenSource()
         {
             string url = Catalog.Https(Current?.Documentation, false);
-            if (url == null) return;
+            if (url != null) OpenLink(url);
+        }
+
+        private void OpenLink(string url)
+        {
             try
             {
                 Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-                log?.Invoke("Каталог MCP · открыта инструкция в браузере.");
+                log?.Invoke("Каталог MCP · открыта ссылка в браузере.");
             }
             catch (System.ComponentModel.Win32Exception) { notice.Text = "Не удалось открыть ссылку в браузере."; log?.Invoke("Каталог MCP · " + notice.Text); }
         }
