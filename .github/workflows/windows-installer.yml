@@ -2,7 +2,7 @@ name: Windows installer
 
 on:
   push:
-    paths: ['*.cs', '*.ps1', '*.py', 'VERSION', 'app.manifest', 'quick-tunnel.yml', '.github/workflows/windows-installer.yml']
+    paths: ['*.cs', '*.ps1', '*.py', 'VERSION', 'app.manifest', 'quick-tunnel.yml', 'tests/CodexSetupMatrix.cs', '.github/workflows/windows-installer.yml']
   workflow_dispatch:
 
 permissions:
@@ -56,6 +56,27 @@ jobs:
           Test-InstalledApp 'clean'
           Invoke-Msi /x $candidate 'remove-clean'
           if (Test-Path $app) { throw 'Executable remained after clean uninstall' }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Register curated MCP servers through the real Codex CLI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm install -g @openai/codex@0.174.0 --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'Codex installation failed' }
+          $npmBin = (npm prefix -g).Trim()
+          $env:PATH = "$npmBin;$env:PATH"
+          $framework = Join-Path ${env:ProgramFiles(x86)} 'Reference Assemblies/Microsoft/Framework/.NETFramework/v4.8'
+          $compiler = Get-ChildItem "$env:ProgramFiles/dotnet/sdk/*/Roslyn/bincore/csc.dll" | Select-Object -Last 1
+          $refs = @('mscorlib','System','System.Core','System.Windows.Forms','System.Drawing','System.Web.Extensions',
+              'System.Management','System.Net.Http','Accessibility') | ForEach-Object { '/r:' + (Join-Path $framework ($_ + '.dll')) }
+          $sources = Get-ChildItem '*.cs' | Where-Object Name -ne 'MsiDatabase.cs' | ForEach-Object FullName
+          $exe = Join-Path $env:RUNNER_TEMP 'CodexSetupMatrix.exe'
+          dotnet $compiler.FullName /nologo /target:exe /nostdlib /codepage:65001 @refs @sources "/out:$exe" /main:CodexSetupMatrix tests/CodexSetupMatrix.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Codex setup test compilation failed' }
+          & $exe
+          if ($LASTEXITCODE -ne 0) { throw 'Codex MCP registration test failed' }
       - uses: actions/upload-artifact@v4
         with:
           name: Arena-Bridge-Windows-x64
