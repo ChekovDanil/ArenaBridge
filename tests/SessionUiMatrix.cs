@@ -99,7 +99,7 @@ internal static class SessionUiMatrix
             Require(!All(window).OfType<CheckBox>().Any(), "no local-mode checkbox");
             Require(!start.Font.Bold, "buttons use regular text");
             computer.Checked = true;
-            Require(start.Enabled && !All(window).OfType<TextBox>().Single(box => box.AccessibleName == "Рабочая папка").Visible,
+            Require(start.Enabled && !All(window).OfType<Label>().Single(label => label.AccessibleName == "Путь рабочей папки").Visible,
                 "computer choice enables start and hides the folder input");
             folder.Checked = true;
             Require(!start.Enabled, "return to workspace restores folder gate");
@@ -191,7 +191,7 @@ internal static class SessionUiMatrix
             window.ClientSize = new Size(872, 623);
             window.OpenCatalog(false);
             Require(Get<CatalogView>(window, "catalog").Visible, "catalog remains integrated");
-            var setupButton = All(window).OfType<Button>().Single(button => button.Text == "Настроить в Codex");
+            var setupButton = All(window).OfType<Button>().Single(button => button.Text == "Как подключить");
             Require(setupButton.Visible, "Playwright shows a setup action");
             var catalogList = All(window).OfType<CatalogList>().Single();
             catalogList.SelectRow(1);
