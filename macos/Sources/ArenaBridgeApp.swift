@@ -24,8 +24,8 @@ struct ArenaBridgeApp: App {
         .defaultSize(width: 640, height: 480)
 
         Settings { ComponentsView().frame(width: 520, height: 220) }
-        Window("Голосовой ввод", id: "voice") { VoiceSetupView().frame(width: 465) }
-            .windowResizability(.contentSize)
+        Window("Голосовой ввод", id: "voice") { VoiceSetupView().frame(minWidth: 350, minHeight: 230) }
+            .defaultSize(width: 495, height: 360)
     }
 }
 
@@ -42,34 +42,53 @@ private struct ConnectionView: View {
     @State private var copiedPrompt = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: 12) {
             header
             OfferBanner()
-            Divider()
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Рабочая папка").font(.headline)
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(workspace.isEmpty ? "Папка не выбрана" : URL(fileURLWithPath: workspace).lastPathComponent)
-                        if !workspace.isEmpty {
-                            Text(workspace).font(.caption).foregroundStyle(.secondary)
-                                .lineLimit(1).truncationMode(.middle).help(workspace)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    GroupBox {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("1. Выберите папку проекта").font(.headline)
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(workspace.isEmpty ? "Папка не выбрана" : URL(fileURLWithPath: workspace).lastPathComponent)
+                                    if !workspace.isEmpty {
+                                        Text(workspace).font(.caption).foregroundStyle(.secondary)
+                                            .lineLimit(1).truncationMode(.middle).help(workspace)
+                                    }
+                                }
+                                Spacer(minLength: 12)
+                                Button("Выбрать…") {
+                                    if let url = chooseURL(directory: true) { workspace = url.path }
+                                }
+                                .accessibilityIdentifier("choose-workspace")
+                                .disabled(session.phase.running)
+                            }
                         }
+                            .padding(8)
                     }
-                    Spacer(minLength: 12)
-                    Button("Выбрать…") {
-                        if let url = chooseURL(directory: true) { workspace = url.path }
+                    GroupBox {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text(session.credentials == nil ? "2. Запустите сеанс" : "3. Подключите Arena").font(.headline)
+                                Spacer()
+                                footer
+                            }
+                            statusPanel
+                        }
+                        .padding(8)
                     }
-                    .accessibilityIdentifier("choose-workspace")
-                    .disabled(session.phase.running)
                 }
+                .padding(1)
             }
-            GroupBox {
-                statusPanel.padding(8)
-            }
-            Spacer(minLength: 0)
-            footer
             HStack {
+                Link(destination: URL(string: "https://github.com/ChekovDanil/ArenaBridge/releases?q=macos")!) {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Открыть выпуски для Mac")
+                .help("Открыть выпуски для Mac на GitHub")
                 Text("Версия " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.1"))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -120,12 +139,11 @@ private struct ConnectionView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text("Подключение к Арене").font(.title2.weight(.semibold))
-                Text("Доступ к выбранной рабочей папке").foregroundStyle(.secondary)
             }
             Spacer()
             Button { openWindow(id: "voice") } label: { Label("Голосовой ввод", systemImage: "mic") }
             Link(destination: URL(string: "https://arena.ai/")!) {
-                Image(systemName: "arrow.up.right.square").accessibilityLabel("Открыть Арену")
+                Text("Arena ↗").foregroundStyle(.secondary)
             }
             .help("Открыть Арену")
             SettingsLink { Image(systemName: "gearshape").accessibilityLabel("Настройки") }
@@ -148,6 +166,7 @@ private struct ConnectionView: View {
                     Button { copy(credentials); copiedPrompt = false } label: {
                         Label(copied ? "Скопировано" : "Копировать данные", systemImage: copied ? "checkmark" : "doc.on.doc")
                     }
+                    .buttonStyle(.borderedProminent)
                     Button(copiedPrompt ? "Скопировано" : "Копировать промпт") {
                         let clipboard = NSPasteboard.general
                         clipboard.clearContents()
@@ -173,7 +192,6 @@ private struct ConnectionView: View {
 
     private var footer: some View {
         HStack {
-            Spacer()
             if session.phase.running {
                 Button(role: .destructive) { session.stop() } label: { Text("Остановить") }
                     .accessibilityIdentifier("stop-session")
@@ -272,23 +290,29 @@ private struct OfferBanner: View {
     @State private var feedback = ""
 
     var body: some View {
-        GroupBox {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("TEMNO VPN · 7 дней бесплатно").font(.headline)
-                    Text("Быстрый VPN · 50% скидка на подписку").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 4)
-                Button(feedback.isEmpty ? code : feedback) {
-                    let clipboard = NSPasteboard.general
-                    clipboard.clearContents()
-                    feedback = clipboard.setString(code, forType: .string) ? "Скопировано" : "Повторить"
-                }
-                .accessibilityLabel("Скопировать промокод " + code)
-                Link("Попробовать бесплатно", destination: trialURL).controlSize(.small)
+        HStack(spacing: 12) {
+            Text("−50%")
+                .font(.title3.bold())
+                .padding(6)
+                .background(.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 5))
+            VStack(alignment: .leading, spacing: 3) {
+                Text("TEMNO VPN  ·  Для пользователей Arena Bridge").font(.caption)
+                Text("7 дней VPN в подарок").font(.title3.weight(.semibold))
+                Text("Затем 85 ₽/мес. по промокоду").font(.callout)
             }
-            .padding(5)
+            Spacer(minLength: 4)
+            Button(feedback.isEmpty ? "Промокод  " + code : feedback) {
+                let clipboard = NSPasteboard.general
+                clipboard.clearContents()
+                feedback = clipboard.setString(code, forType: .string) ? "✓  " + code : "Повторить"
+            }
+            .accessibilityLabel("Скопировать промокод " + code)
+            Link("К VPN ↗", destination: trialURL)
         }
+        .padding(12)
+        .foregroundStyle(.white)
+        .tint(.white)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color(red: 0.22, green: 0.16, blue: 0.29)))
     }
 }
 
@@ -297,18 +321,29 @@ private struct VoiceSetupView: View {
     @State private var launchError = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label("Диктовка без набора текста", systemImage: "mic").font(.title2.weight(.semibold))
-            Text("Handy — голосовой ввод для браузера, редакторов и чатов. Поставьте курсор в поле и говорите: Handy превратит речь в текст и вставит его за вас. Распознавание работает на вашем компьютере.").foregroundStyle(.secondary)
-            Text("1. Установите и откройте Handy. Выдайте системные разрешения и скачайте многоязычную модель Whisper в Handy.")
-            Text("2. В настройках Handy выберите горячую клавишу и режим записи. Можно удерживать клавишу или нажимать её для запуска и остановки.")
-            Text("3. Поставьте курсор в поле и начните говорить. Индикатор покажет, что идёт запись. После её остановки дождитесь текста в поле. Сообщение отправьте сами.")
-            HStack {
-                Button("Открыть Handy", action: openHandy).buttonStyle(.borderedProminent)
-                Link("Скачать Handy", destination: URL(string: "https://github.com/cjpais/Handy/releases/latest")!)
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("Диктовка в любом текстовом поле", systemImage: "mic").font(.title2.weight(.semibold))
+                    Text("Handy распознаёт речь на вашем Mac и вставляет текст туда, где стоит курсор.").foregroundStyle(.secondary)
+                    Text("1. Установите Handy").font(.headline)
+                    Text("Разрешите доступ к микрофону и управление вводом, затем скачайте в Handy многоязычную модель Whisper.")
+                    Text("2. Выберите клавишу записи").font(.headline)
+                    Text("В настройках Handy выберите удержание клавиши или два нажатия для начала и конца записи.")
+                    Text("3. Поставьте курсор и говорите").font(.headline)
+                    Text("Индикатор покажет запись. Остановите её и проверьте текст в поле перед отправкой.")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(20)
             }
+            Divider()
+            HStack {
+                Link("Скачать Handy", destination: URL(string: "https://github.com/cjpais/Handy/releases/latest")!)
+                Button("Открыть Handy", action: openHandy)
+                Spacer()
+            }
+            .padding(14)
         }
-        .padding(24)
         .alert("Не удалось открыть Handy", isPresented: $launchError) {
             Button("OK", role: .cancel) {}
         } message: {
