@@ -32,6 +32,7 @@ struct ArenaBridgeApp: App {
 @MainActor
 struct ConnectionView: View {
     let session: SessionModel
+    var version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.2"
     @Environment(\.openWindow) private var openWindow
     @AppStorage("workspace") private var workspace = ""
     @AppStorage("python") private var python = ""
@@ -89,7 +90,7 @@ struct ConnectionView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("Открыть выпуски для Mac")
                 .help("Открыть выпуски для Mac на GitHub")
-                Text("Версия " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.1"))
+                Text("Версия " + version)
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button("Инструкция") { showingGuide = true }
@@ -301,13 +302,16 @@ private struct OfferBanner: View {
                 Text("Затем 85 ₽/мес. по промокоду").font(.callout)
             }
             Spacer(minLength: 4)
-            Button(feedback.isEmpty ? "Промокод  " + code : feedback) {
-                let clipboard = NSPasteboard.general
-                clipboard.clearContents()
-                feedback = clipboard.setString(code, forType: .string) ? "✓  " + code : "Повторить"
+            VStack(alignment: .trailing, spacing: 5) {
+                Button(feedback.isEmpty ? "Промокод  " + code : feedback) {
+                    let clipboard = NSPasteboard.general
+                    clipboard.clearContents()
+                    feedback = clipboard.setString(code, forType: .string) ? "✓  " + code : "Повторить"
+                }
+                .fixedSize()
+                .accessibilityLabel("Скопировать промокод " + code)
+                Link("К VPN ↗", destination: trialURL)
             }
-            .accessibilityLabel("Скопировать промокод " + code)
-            Link("К VPN ↗", destination: trialURL)
         }
         .padding(12)
         .foregroundStyle(.white)
