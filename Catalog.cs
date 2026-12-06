@@ -698,18 +698,23 @@ namespace ArenaBridge
             names.SizeChanged += (sender, args) => scrollBar.Invalidate();
             cards.Controls.Add(listPanel, 0, 0);
 
-            var card = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Margin = Padding.Empty,
+            var card = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Margin = Padding.Empty,
                 Padding = new Padding(16, 14, 14, 12), BackColor = Theme.Surface };
             card.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
             card.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
-            card.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             addressesRow = new RowStyle(SizeType.Absolute, 0);
             card.RowStyles.Add(addressesRow);
             card.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
+            card.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             title = Theme.Label("", 15); title.AutoSize = false; title.AutoEllipsis = true; title.Dock = DockStyle.Fill;
             meta = Theme.Label("", color: Theme.Muted); meta.AutoSize = false; meta.AutoEllipsis = true; meta.Dock = DockStyle.Fill;
             details = Theme.Label("");
-            details.AutoSize = false; details.AutoEllipsis = true; details.Dock = DockStyle.Fill;
+            details.AutoEllipsis = true;
+            details.Margin = new Padding(0, 0, 0, 14);
+            card.ClientSizeChanged += (sender, args) => {
+                details.MaximumSize = new Size(Math.Max(1, card.ClientSize.Width - card.Padding.Horizontal), details.Font.Height * 6);
+            };
             details.AccessibleName = "Описание сервера";
             addresses = Theme.Selection("MCP URL");
             addresses.Margin = Padding.Empty;
@@ -821,7 +826,7 @@ namespace ArenaBridge
                 ? "Нажмите «Подключить…», проверьте ответ MCP и скопируйте данные в Арену."
                 : "Откройте «Инструкция». Если сервер запускается локально, подключите его в клиенте с поддержкой stdio. Для Арены нужен доступный ей HTTPS MCP URL.");
             meta.Text = Kind(item) + (String.IsNullOrEmpty(item.Version) ? "" : "  ·  " + item.Version);
-            details.Text = item.Description + "\r\n\r\n" + steps;
+            details.Text = item.Description + "\r\n" + steps;
             select.Text = item.Mode != null ? "Выбрать адаптер" : item.CodexSetup != null ? "Как подключить" : "Подключить…";
             if (hasAddresses) { addresses.Items.AddRange(item.Endpoints); addresses.SelectedIndex = 0; }
         }
