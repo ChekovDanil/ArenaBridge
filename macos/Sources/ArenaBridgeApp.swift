@@ -44,6 +44,9 @@ struct ConnectionView: View {
     @State private var showingSessionAccess = false
     @State private var allowWrite = true
     @State private var allowExecution = true
+    @State private var playwright = false
+    @State private var devtools = false
+    @State private var context7 = false
     @State private var copiedPrompt = false
     @State private var checkingUpdate = false
     @State private var announcedUpdate: String?
@@ -139,6 +142,14 @@ struct ConnectionView: View {
                 Text(workspace).font(.caption.monospaced()).lineLimit(2).truncationMode(.middle).help(workspace)
                 Toggle("Создание и изменение файлов через мост", isOn: $allowWrite)
                 Toggle("Запуск проверок проекта", isOn: $allowExecution)
+                Divider()
+                Toggle("Включить Playwright", isOn: $playwright)
+                Toggle("Включить Chrome DevTools", isOn: $devtools)
+                Toggle("Включить Context7", isOn: $context7)
+                if playwright || devtools {
+                    Text("Браузерные MCP запускаются в фоне при первом запросе. Нужны Node.js с npm и Chrome.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 Text("Мост отдельно спросит разрешение на запуск команды. Запущенный код получит права вашего пользователя.")
                     .font(.callout).foregroundStyle(.secondary)
                 HStack {
@@ -151,7 +162,9 @@ struct ConnectionView: View {
                             return try PythonWorker(python: URL(fileURLWithPath: python),
                                 cloudflared: URL(fileURLWithPath: cloudflared),
                                 workspace: URL(fileURLWithPath: workspace), resources: resources,
-                                allowWrite: allowWrite, allowExecution: allowExecution)
+                                allowWrite: allowWrite, allowExecution: allowExecution,
+                                enabledMCP: [(playwright, "playwright"), (devtools, "devtools"), (context7, "context7")]
+                                    .compactMap { $0.0 ? $0.1 : nil })
                         }
                     }
                     .keyboardShortcut(.defaultAction)
@@ -164,7 +177,7 @@ struct ConnectionView: View {
             VStack(alignment: .leading, spacing: 15) {
                 Text("Как подключить Арену").font(.title2.weight(.semibold))
                 Text("1. Укажите Python 3 и cloudflared в настройках. Выберите папку проекта и нажмите «Запустить сеанс».")
-                Text("2. Когда сеанс Arena Bridge будет готов, нажмите «Копировать данные». Откройте чат Арены и включите режим агента. Если доступен коннектор Arena Bridge, передайте ему MCP URL и токен текущего сеанса.")
+                Text("2. Когда сеанс Arena Bridge будет готов, нажмите «Копировать данные». Откройте чат Арены и включите режим агента. Вставьте MCP URL и токен текущего сеанса в чат вместе с запросом проверки.")
                 Text("3. Начинайте работу. Вставьте готовый промпт или опишите свою задачу. По окончании остановите сеанс в Arena Bridge.")
                 HStack {
                     Link("Открыть Арену", destination: URL(string: "https://arena.ai/")!)
@@ -257,7 +270,7 @@ struct ConnectionView: View {
                         copied = false
                     }
                 }
-                Text("Откройте Arena в режиме агента и передайте данные коннектору Arena Bridge, если он доступен.")
+                Text("Вставьте данные сеанса в чат Arena в режиме агента и попросите проверить инструменты.")
                     .font(.caption).foregroundStyle(.secondary)
             } else if case .failed(let reason) = session.phase {
                 Text(reason).foregroundStyle(.secondary)
@@ -325,7 +338,7 @@ struct ConnectionView: View {
         MCP URL: \(credentials.url.absoluteString)
         Token: \(credentials.token)
 
-        Проверь, доступен ли в этом чате MCP-коннектор Arena Bridge. Запроси список инструментов и кратко опиши доступные действия. Если проверка не прошла, укажи этап и сообщение об ошибке. Затем дождись моей задачи.
+        Проверь, доступен ли в этом чате MCP-коннектор Arena Bridge. Если отдельного коннектора нет, обратись к MCP URL из сообщения через HTTPS с Authorization: Bearer и токеном сеанса. Выполни initialize, затем tools/list. Перед новой задачей запрашивай свежий список инструментов. Запроси список инструментов и кратко опиши доступные действия. Если проверка не прошла, укажи этап и сообщение об ошибке. Затем дождись моей задачи.
         """
         let clipboard = NSPasteboard.general
         clipboard.clearContents()

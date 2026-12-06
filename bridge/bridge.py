@@ -23,6 +23,8 @@ import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from project_tools import ProjectWorkspace, ToolError, stop_process
+from browser_mcp import BrowserMcp, LABELS as BROWSER_NAMES
+from context7_mcp import call_context7
 
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
@@ -130,6 +132,29 @@ CATALOG_TOOLS = [
          {"query": {"type": "string", "description": "Service name or a search phrase, for example Blender or Context7."}}),
     tool("mcp_open_setup", "Open a known MCP server's setup card on the Windows PC at the user's request. This prepares setup without installing or registering a connector.",
          {"server_id": {"type": "string", "description": "Exact id returned by mcp_find_server."}}),
+]
+BROWSER_ARGUMENTS = {
+    "navigate": {"url": {"type": "string", "description": "HTTPS URL of the site to open."}},
+    "snapshot": {},
+    "click": {"target": {"type": "string"}},
+    "type": {"target": {"type": "string"}, "text": {"type": "string"}},
+}
+BROWSER_ACTIONS = {
+    "navigate": "Open a page. Ask locally before sharing the first page on a site.",
+    "snapshot": "Read the visible page and its element references.",
+    "click": "Click an element from the latest snapshot after local confirmation.",
+    "type": "Fill an element from the latest snapshot after local confirmation.",
+}
+LOCAL_BROWSER_TOOLS = {
+    provider: [tool(provider + "_" + action, f"{label}: {description}", BROWSER_ARGUMENTS[action])
+               for action, description in BROWSER_ACTIONS.items()]
+    for provider, label in BROWSER_NAMES.items()
+}
+CONTEXT7_TOOLS = [
+    tool("context7_search", "Find a library's Context7 ID. Sends only the library and documentation query to Context7.",
+         {"library": {"type": "string"}, "query": {"type": "string"}}),
+    tool("context7_docs", "Read public documentation by the Context7 library ID returned by context7_search.",
+         {"library": {"type": "string"}, "query": {"type": "string"}}),
 ]
 PC_DISCOVERY_TOOLS = [
     tool("pc_list_apps", "With local approval, list names and versions of installed Windows applications.",
@@ -281,6 +306,32 @@ class Session:
         self.last_http_rejection = {}
         self.jobs = {}
         self.project = ProjectWorkspace(self)
+        self.browsers = {}
+        self.set_session_tools(config.get("enabled_mcp", []))
+
+    def set_session_tools(self, names):
+        if self.mode != "pc" or not isinstance(names, list):
+            return
+        for provider, entries in LOCAL_BROWSER_TOOLS.items():
+            if provider in names and not self.done.is_set():
+                if provider not in self.browsers:
+                    self.browsers[provider] = BrowserMcp(provider, self)
+                    self.tools.update((entry["name"], entry) for entry in entries)
+            elif provider in self.browsers:
+                browser = self.browsers.pop(provider)
+                for entry in entries:
+                    self.tools.pop(entry["name"], None)
+                threading.Thread(target=self.close_browser, args=(browser,), daemon=True).start()
+        if "context7" in names:
+            self.tools.update((entry["name"], entry) for entry in CONTEXT7_TOOLS)
+        else:
+            for entry in CONTEXT7_TOOLS:
+                self.tools.pop(entry["name"], None)
+
+    @staticmethod
+    def close_browser(browser):
+        with browser.lock:
+            browser.close()
 
     def approve(self, title, detail, session_access=False):
         request = [secrets.token_urlsafe(16), threading.Event(), False]
@@ -305,6 +356,8 @@ class Session:
                     return
                 if command.get("action") == "catalog":
                     self.catalog = {entry["id"]: entry for entry in command["entries"]}
+                if command.get("action") == "enabled_mcp":
+                    self.set_session_tools(command.get("names"))
                 if command.get("action") == "approval":
                     with self.lock:
                         if self.pending and self.pending[0] == command.get("id") and not self.pending[1].is_set():
@@ -753,7 +806,10 @@ class Session:
     def call(self, name, args):
         if not isinstance(name, str) or name not in self.tools:
             raise ToolError("This tool is unavailable in the active profile.")
-        schema = self.tools[name]["inputSchema"]
+        entry = self.tools.get(name)
+        if entry is None:
+            raise ToolError("This tool is unavailable in the active profile.")
+        schema = entry["inputSchema"]
         if not isinstance(args, dict) or not set(schema["required"]) <= args.keys() <= schema["properties"].keys():
             raise ToolError("Arguments do not match the published schema.")
         if self.done.is_set():
@@ -782,7 +838,9 @@ class Session:
             if self.done.is_set():
                 raise ToolError("The session has ended.")
             emit("mcp_setup_requested", server_id=server_id)
-            if entry["kind"] == "bridge_adapter":
+            if entry["kind"] == "session_tool":
+                next_step = "On the PC, click Enable on this card, then refresh tools/list using the same Arena Bridge session."
+            elif entry["kind"] == "bridge_adapter":
                 next_step = "On the PC, stop the current session when you are ready and select the adapter and project or scene."
             elif entry["kind"] == "remote_https":
                 next_step = "Use the HTTPS address in the selected MCP client. If the service requires sign-in, authorize it in that client."
@@ -790,6 +848,14 @@ class Session:
                 next_step = "Follow the supported setup instructions on the selected card. The publisher or MCP client handles sign-in and local setup."
             return content({"status": "setup_requested", "server": entry, "next_step": next_step})
         if self.mode == "pc":
+            provider, _, action = name.partition("_")
+            if provider == "context7":
+                return content(call_context7(action, args))
+            browser = self.browsers.get(provider)
+            if provider in LOCAL_BROWSER_TOOLS:
+                if browser is None:
+                    raise ToolError("This browser MCP is disabled.")
+                return browser.run(action, args)
             if name in ("pc_list_apps", "pc_job_status", "pc_job_cancel", "pc_list_drives", "pc_list_folder"):
                 return self.pc(name, args)
             if not self.workspace_gate.acquire(blocking=False):
@@ -1203,6 +1269,8 @@ def run(config):
         finally:
             session.done.set()
             server.shutdown()
+            for browser in tuple(session.browsers.values()):
+                session.close_browser(browser)
             # The editor stays open so the local user can continue working and save changes.
             with session.lock:
                 if session.render and session.render.poll() is None:

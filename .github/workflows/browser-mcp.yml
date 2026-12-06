@@ -1,7 +1,7 @@
 name: Browser MCP
 on:
   push:
-    paths: ['.github/workflows/browser-mcp.yml', '.github/scripts/playwright-acceptance.mjs']
+    paths: ['.github/workflows/browser-mcp.yml', '.github/scripts/playwright-acceptance.mjs', 'bridge/browser_mcp.py', 'bridge/tests/browser_tools.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -100,7 +100,7 @@ jobs:
           JS
 
   playwright-acceptance:
-    name: Playwright MCP · ${{ matrix.os }}
+    name: Playwright MCP ┬╖ ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     strategy:
@@ -126,3 +126,16 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/playwright-acceptance"
           node playwright-acceptance.mjs
+
+  native-session:
+    name: Browser tools through Arena Bridge
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify the installed bridge worker routes real browser calls
+        shell: bash
+        run: xvfb-run -a python3 bridge/tests/browser_tools.py

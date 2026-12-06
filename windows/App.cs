@@ -182,6 +182,7 @@ namespace ArenaBridge
         private const int ConnectionIdleHeight = 96, ConnectionStartingHeight = 110, ConnectionActiveHeight = 200;
         private const int TunnelTimeoutSeconds = 75, CheckTimeoutSeconds = 60;
         private const string ArenaPrompt = "Проверь, доступен ли в этом чате MCP-коннектор Arena Bridge. " +
+        "Если отдельного коннектора нет, обратись к MCP URL из сообщения через HTTPS с Authorization: Bearer и токеном сеанса. Выполни initialize, затем tools/list. Перед новой задачей запрашивай свежий список инструментов. " +
             "Если подключение работает, запроси список инструментов и кратко расскажи, какие действия доступны. " +
             "Если проверка не прошла, укажи, на каком этапе возникла проблема, и приведи сообщение об ошибке. " +
             "После проверки дождись моей задачи. " +
@@ -225,6 +226,7 @@ namespace ArenaBridge
         private Process worker;
         private StreamWriter workerInput;
         private bool starting, connected, scanning, editorReady;
+        private readonly HashSet<string> enabledMcp = new HashSet<string>(StringComparer.Ordinal);
         private bool tunnelRegistered, tunnelInterrupted, clientInitialized, awaitingClient;
         private int sessionLocalPort;
         private Form approval;
@@ -276,7 +278,7 @@ namespace ArenaBridge
             tabs.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 128));
             tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 122));
-            tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 188));
+            tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 214));
             tabs.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             pcMode = new NavigationButton("Компьютер"); catalogMode = new NavigationButton("Каталог MCP");
             foreach (Button button in new[] { pcMode, catalogMode }) { button.Margin = Padding.Empty; button.Dock = DockStyle.Fill; }
@@ -610,6 +612,8 @@ namespace ArenaBridge
                     if (worker != null || starting) catalog.ShowNotice("Остановите текущий сеанс, чтобы выбрать другой адаптер.");
                     else SelectMode(value);
                 };
+                catalog.IsSessionToolEnabled = enabledMcp.Contains;
+                catalog.ToggleSessionTool = ToggleMcp;
                 content.Controls.Add(catalog);
             }
             catalogVisible = true;
@@ -619,6 +623,33 @@ namespace ArenaBridge
             catalog.BringToFront();
             UpdateNavigation();
             catalog.Open(loadOnline);
+        }
+
+        private void ToggleMcp(string provider)
+        {
+            if (starting || (worker != null && mode != "pc"))
+            {
+                catalog.ShowNotice("Переключите MCP в сеансе «Компьютер».");
+                return;
+            }
+            bool enabled = !enabledMcp.Contains(provider);
+            string[] requested = enabled ? enabledMcp.Append(provider).ToArray() : enabledMcp.Where(value => value != provider).ToArray();
+            try
+            {
+                if (workerInput != null)
+                    Send(new Dictionary<string, object> { { "action", "enabled_mcp" }, { "names", requested } });
+            }
+            catch (Exception ex) when (ex is IOException || ex is InvalidOperationException)
+            {
+                catalog.ShowNotice("Сеанс уже завершён. Попробуйте ещё раз.");
+                return;
+            }
+            if (enabled) enabledMcp.Add(provider);
+            else enabledMcp.Remove(provider);
+            catalog.RefreshEntry();
+            catalog.ShowNotice(workerInput == null
+                ? (enabled ? "MCP включится при запуске сеанса «Компьютер»." : "MCP выключен.")
+                : (enabled ? "MCP включён. В Arena обновите список инструментов." : "MCP выключен."));
         }
 
         private void UpdateNavigation()
@@ -957,6 +988,8 @@ namespace ArenaBridge
                 addOption("allow_catalog", "Каталог MCP и сохранённые в нём адреса");
                 if (mode == "pc")
                     addText("Просмотр программ и запуск команд требуют подтверждения. Запущенный код получит права вашего пользователя.");
+                if (mode == "pc" && (enabledMcp.Contains("playwright") || enabledMcp.Contains("devtools")))
+                    addText("Браузерные MCP включены. Адрес сайта, клики и ввод подтверждаются отдельно.");
 
                 var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 41,
                     FlowDirection = FlowDirection.RightToLeft, WrapContents = false };
@@ -1023,6 +1056,7 @@ namespace ArenaBridge
                 Directory.CreateDirectory(stateDirectory);
                 configuration["version"] = ReleaseUpdates.Current.ToString(3);
                 configuration["mcp_catalog"] = Catalog.SessionDirectory(stateDirectory);
+                if (mode == "pc") configuration["enabled_mcp"] = enabledMcp.ToArray();
                 if (mode == "pc" && wholeComputer)
                 {
                     configuration["pc_scope"] = "computer";
