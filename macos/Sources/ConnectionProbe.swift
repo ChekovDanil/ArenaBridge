@@ -34,7 +34,8 @@ enum ConnectionProbe {
         let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         let clock = ContinuousClock()
-        let deadline = clock.now + .seconds(45)
+        let start = clock.now
+        var deadline = start + .seconds(45)
         var stage = "Проверка без токена"
         var lastIssue = stage
         while clock.now < deadline {
@@ -78,7 +79,13 @@ enum ConnectionProbe {
                 lastIssue = reason
             } catch let error as URLError {
                 try Task.checkCancellation()
-                lastIssue = stage + ": ошибка сети \(error.errorCode)."
+                if error.code == .cannotFindHost || error.code == .dnsLookupFailed {
+                    // A newly issued Quick Tunnel hostname can briefly return a negative DNS response.
+                    deadline = start + .seconds(110)
+                    lastIssue = "DNS пока не видит новый адрес Cloudflare. Подождите немного и запустите сеанс снова."
+                } else {
+                    lastIssue = stage + ": ошибка сети \(error.errorCode)."
+                }
             } catch {
                 try Task.checkCancellation()
                 lastIssue = stage + ": не удалось обработать ответ."
