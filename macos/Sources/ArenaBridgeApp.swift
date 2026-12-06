@@ -84,21 +84,22 @@ struct ConnectionView: View {
                 .padding(1)
             }
             HStack {
-                Link(destination: URL(string: "https://github.com/ChekovDanil/ArenaBridge/releases?q=macos")!) {
-                    Image(systemName: "arrow.clockwise")
+                HStack(spacing: 5) {
+                    Link(destination: URL(string: "https://github.com/ChekovDanil/ArenaBridge/releases?q=macos")!) {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .accessibilityLabel("Открыть выпуски для Mac")
+                    .help("Открыть выпуски для Mac на GitHub")
+                    Text("Версия " + version)
                 }
                 .foregroundStyle(.secondary)
-                .accessibilityLabel("Открыть выпуски для Mac")
-                .help("Открыть выпуски для Mac на GitHub")
-                Text("Версия " + version)
-                    .foregroundStyle(.secondary)
                 Spacer()
                 Button("Инструкция") { showingGuide = true }
                     .buttonStyle(.link)
             }
             .font(.caption)
         }
-        .padding(28)
+        .padding(24)
         .onChange(of: session.credentials) { _, updated in
             if updated != copiedCredentials { copied = false; copiedPrompt = false; copiedCredentials = nil }
         }
@@ -107,7 +108,7 @@ struct ConnectionView: View {
             VStack(alignment: .leading, spacing: 15) {
                 Text("Как подключить Арену").font(.title2.weight(.semibold))
                 Text("1. Укажите Python 3 и cloudflared в настройках. Выберите папку проекта и нажмите «Запустить сеанс».")
-                Text("2. Когда сеанс Arena Bridge будет готов, нажмите «Копировать данные». Откройте чат Арены и включите режим агента. Вставьте URL и токен прямо в чат и отправьте сообщение.")
+                Text("2. Когда сеанс Arena Bridge будет готов, нажмите «Копировать данные». Откройте чат Арены и включите режим агента. Если доступен коннектор Arena Bridge, передайте ему MCP URL и токен текущего сеанса.")
                 Text("3. Начинайте работу. Вставьте готовый промпт или опишите свою задачу. По окончании остановите сеанс в Arena Bridge.")
                 HStack {
                     Link("Открыть Арену", destination: URL(string: "https://arena.ai/")!)
@@ -175,7 +176,7 @@ struct ConnectionView: View {
                         copied = false
                     }
                 }
-                Text("Вставьте URL и токен в чат Арены в режиме агента и отправьте сообщение.")
+                Text("Откройте Arena в режиме агента и передайте данные коннектору Arena Bridge, если он доступен.")
                     .font(.caption).foregroundStyle(.secondary)
             } else if case .failed(let reason) = session.phase {
                 Text(reason).foregroundStyle(.secondary)
@@ -292,14 +293,9 @@ private struct OfferBanner: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Text("−50%")
-                .font(.title3.bold())
-                .padding(6)
-                .background(.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 5))
             VStack(alignment: .leading, spacing: 3) {
-                Text("TEMNO VPN  ·  Для пользователей Arena Bridge").font(.caption)
-                Text("7 дней VPN в подарок").font(.title3.weight(.semibold))
-                Text("Затем 85 ₽/мес. по промокоду").font(.callout)
+                Text("TEMNO VPN · 7 дней в подарок").font(.callout.weight(.medium))
+                Text("Затем 85 ₽/мес. с промокодом (−50%)").font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 5) {
@@ -313,10 +309,8 @@ private struct OfferBanner: View {
                 Link("К VPN ↗", destination: trialURL)
             }
         }
-        .padding(12)
-        .foregroundStyle(.white)
-        .tint(.white)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color(red: 0.22, green: 0.16, blue: 0.29)))
+        .padding(10)
+        .background(.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
     }
 }
 
