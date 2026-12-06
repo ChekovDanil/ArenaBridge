@@ -1,0 +1,94 @@
+name: Windows installer
+
+on:
+  push:
+    paths: ['windows/**', 'bridge/**', '.github/workflows/windows-installer.yml']
+  pull_request:
+    paths: ['windows/**', 'bridge/**', '.github/workflows/windows-installer.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    defaults:
+      run:
+        working-directory: windows
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.8'
+          architecture: x64
+      - name: Install previous release, build, and exercise the MSI lifecycle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $previous = Join-Path $env:RUNNER_TEMP 'previous.msi'
+          $version = (Get-Content VERSION -Raw).Trim()
+          $candidate = Join-Path $env:RUNNER_TEMP "Arena-Bridge-$version-Setup-x64.msi"
+          $appDir = Join-Path $env:LOCALAPPDATA 'Programs/ArenaBridge'
+          $app = Join-Path $appDir 'ArenaBridge.exe'
+          function Invoke-Msi($action, $package, $label) {
+            $log = Join-Path $env:RUNNER_TEMP "$label.log"
+            $process = Start-Process msiexec -ArgumentList "$action `"$package`" /qn /norestart /L*v `"$log`"" -PassThru -Wait
+            if ($process.ExitCode -ne 0) {
+              Get-Content $log -Tail 100
+              throw "Windows Installer returned $($process.ExitCode) for $label"
+            }
+          }
+          function Test-InstalledApp($label) {
+            if ((Get-Item $app).VersionInfo.FileVersion -ne "$version.0") { throw "Unexpected installed version in $label" }
+            $snapshot = Join-Path $env:RUNNER_TEMP "$label.png"
+            $run = Start-Process $app -ArgumentList "--snapshot `"$snapshot`"" -Wait -PassThru
+            if ($run.ExitCode -ne 0 -or !(Test-Path $snapshot)) { throw "Window rendering failed in $label" }
+            & "$appDir/runtime/python.exe" -I -B -c "import ssl, http.server, project_tools"
+            if ($LASTEXITCODE) { throw 'Installed Python runtime failed' }
+          }
+          Invoke-WebRequest 'https://github.com/ChekovDanil/ArenaBridge/releases/download/windows-v1.9.19/Arena-Bridge-1.9.19-Setup-x64.msi' -OutFile $previous
+          if ((Get-FileHash $previous).Hash -ne '80EA11ACA566F7C9CB29D0F1F8AC6AFB0376ABC74C71466CC5D7A7DA09819677') { throw 'Unexpected previous installer' }
+          Invoke-Msi /i $previous 'baseline-install'
+          $pythonRoot = Split-Path (Get-Command python.exe).Source
+          ./Build.ps1 -UnrealPython $pythonRoot -Cloudflared "$appDir/cloudflared.exe" -ApacheLicense ./Apache-2.0.txt -Output $candidate
+          Invoke-Msi /i $candidate 'upgrade'
+          Test-InstalledApp 'upgraded'
+          Invoke-Msi /x $candidate 'remove-upgrade'
+          if (Test-Path $app) { throw 'Executable remained after uninstall' }
+          Invoke-Msi /i $candidate 'clean-install'
+          Test-InstalledApp 'clean'
+          Invoke-Msi /x $candidate 'remove-clean'
+          if (Test-Path $app) { throw 'Executable remained after clean uninstall' }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Register curated MCP servers through the real Codex CLI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm install -g @openai/codex@0.174.0 --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'Codex installation failed' }
+          $npmBin = (npm prefix -g).Trim()
+          $env:PATH = "$npmBin;$env:PATH"
+          $framework = Join-Path ${env:ProgramFiles(x86)} 'Reference Assemblies/Microsoft/Framework/.NETFramework/v4.8'
+          $compiler = Get-ChildItem "$env:ProgramFiles/dotnet/sdk/*/Roslyn/bincore/csc.dll" | Select-Object -Last 1
+          $refs = @('mscorlib','System','System.Core','System.Windows.Forms','System.Drawing','System.Web.Extensions',
+              'System.Management','System.Net.Http','Accessibility') | ForEach-Object { '/r:' + (Join-Path $framework ($_ + '.dll')) }
+          $sources = Get-ChildItem '*.cs' | Where-Object Name -ne 'MsiDatabase.cs' | ForEach-Object FullName
+          $exe = Join-Path $env:RUNNER_TEMP 'CodexSetupMatrix.exe'
+          dotnet $compiler.FullName /nologo /target:exe /nostdlib /codepage:65001 @refs @sources "/out:$exe" /main:CodexSetupMatrix tests/CodexSetupMatrix.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Codex setup test compilation failed' }
+          & $exe
+          if ($LASTEXITCODE -ne 0) { throw 'Codex MCP registration test failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Arena-Bridge-Windows-x64
+          path: ${{ runner.temp }}/Arena-Bridge-*-Setup-x64.msi
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: Windows-installer-logs
+          path: ${{ runner.temp }}/*.log
