@@ -219,6 +219,14 @@ internal static class SessionUiMatrix
             CheckLocalHelp(setupButton, "Chrome DevTools");
             catalogList.SelectRow(2);
             Require(catalogList.Current.Title == "Context7" && setupButton.Text == "Подключить…", "remote MCP shows a different action");
+            foreach (string service in new[] { "GitHub", "Supabase" })
+            {
+                int row = Array.FindIndex(catalogList.Entries.ToArray(), entry => entry.Title == service);
+                Require(row >= 0, service + " is in the catalog");
+                catalogList.SelectRow(row);
+                Require(setupButton.Text == "Открыть в Arena ↗" && setupButton.Visible,
+                    service + " offers its Arena connector");
+            }
 
             var pcNav = Get<NavigationButton>(window, "pcMode");
             pcNav.PerformClick();
